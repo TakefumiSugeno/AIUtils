@@ -278,18 +278,16 @@ BeforeDiscovery {
         @{ Skill = 'sdd-apply' },
         @{ Skill = 'sdd-archive' }
     )
+    $script:OrchestratedSkillCases = @(
+        @{ Skill = 'sdd-propose' },
+        @{ Skill = 'sdd-apply' }
+    )
     $script:ReviewScriptCases = @(
         @{
             Skill  = 'sdd-propose'
             Script = 'run_propose_review.py'
             Roles  = @('user-reviewer', 'se-reviewer')
             Phase  = 'Propose Review'
-        },
-        @{
-            Skill  = 'sdd-archive'
-            Script = 'run_archive_review.py'
-            Roles  = @('user-reviewer', 'se-reviewer', 'pg-reviewer', 'qa-reviewer')
-            Phase  = 'Archive Review'
         }
     )
     $script:ReferencedAssetCases = @(
@@ -300,13 +298,8 @@ BeforeDiscovery {
         },
         @{
             Skill      = 'sdd-apply'
-            Agents     = @('qa-tester', 'pg-implementer', 'pg-reviewer', 'qa-reviewer')
+            Agents     = @('qa-tester', 'pg-implementer', 'pg-reviewer', 'qa-reviewer', 'se-reviewer')
             Checklists = @('checklist_apply_impl', 'checklist_apply_test')
-        },
-        @{
-            Skill      = 'sdd-archive'
-            Agents     = @('user-reviewer', 'se-reviewer', 'pg-reviewer', 'qa-reviewer')
-            Checklists = @('checklist_archive')
         }
     )
 }
@@ -613,7 +606,7 @@ Describe 'Group 2-A: openspec-kit/skills スキル構造・自己完結・非衝
         $violations | Should -BeNullOrEmpty
     }
 
-    It '[UT-20] <Skill> の SKILL.md は非 Antigravity 環境（Claude Code 等）向けの標準サブエージェント/直列実行フォールバック手順を含む' -ForEach $script:SddSkillCases {
+    It '[UT-20] <Skill> の SKILL.md は非 Antigravity 環境（Claude Code 等）向けの標準サブエージェント/直列実行フォールバック手順を含む' -ForEach $script:OrchestratedSkillCases {
         $path = Join-Path (Get-SkillDir $Skill) 'SKILL.md'
         Test-Path -LiteralPath $path -PathType Leaf | Should -BeTrue
         $raw = Read-Utf8 $path
@@ -625,7 +618,7 @@ Describe 'Group 2-A: openspec-kit/skills スキル構造・自己完結・非衝
 }
 
 Describe 'Group 2-B: Antigravity オーケストレーションガイドと run_workflow 用 Python スクリプト' {
-    It '[UT-16] <Skill> の antigravity-orchestration.md は define_subagent(EnableWriteTools)・invoke_subagent(Model 明示)・単一ライター原則を規定している' -ForEach $script:SddSkillCases {
+    It '[UT-16] <Skill> の antigravity-orchestration.md は define_subagent(EnableWriteTools)・invoke_subagent(Model 明示)・単一ライター原則を規定している' -ForEach $script:OrchestratedSkillCases {
         $path = Join-Path (Join-Path (Get-SkillDir $Skill) 'references') 'antigravity-orchestration.md'
         Test-Path -LiteralPath $path -PathType Leaf | Should -BeTrue -Because "$path が必要です"
         $raw = Read-Utf8 $path
@@ -640,7 +633,7 @@ Describe 'Group 2-B: Antigravity オーケストレーションガイドと run_
         $hasSingleWriter | Should -BeTrue -Because '同一項目内に reviews.md / tasks.md を親エージェント（司令塔）のみが書き込み、サブエージェントは直接書き込まず親へ返却する単一ライター原則（否定・反転表現なし）が必要です'
     }
 
-    It '[UT-18] <Skill> の antigravity-orchestration.md は parallel 部分失敗時の invoke_subagent 単体再実行による回復導線を含む' -ForEach $script:SddSkillCases {
+    It '[UT-18] <Skill> の antigravity-orchestration.md は parallel 部分失敗時の invoke_subagent 単体再実行による回復導線を含む' -ForEach $script:OrchestratedSkillCases {
         $path = Join-Path (Join-Path (Get-SkillDir $Skill) 'references') 'antigravity-orchestration.md'
         Test-Path -LiteralPath $path -PathType Leaf | Should -BeTrue
         $recovered = $false
@@ -1119,5 +1112,160 @@ Describe 'Group 1 (optimize-sdd-token-efficiency): テンプレート・規約�
             $bad.result.error | Should -Match 'ValueError' -Because "不正な roles ($badRolesJson) は ValueError で拒否する必要があります"
             @($bad.calls.agent).Count | Should -Be 0 -Because "不正な roles ($badRolesJson) でサブエージェントを起動してはなりません"
         }
+    }
+}
+
+# =============================================================================
+# Group 2 (optimize-sdd-token-efficiency): sdd-apply Verify/UAT・sdd-archive LLMレビュー廃止・sdd-propose 差分再レビュー
+#   正本: openspec/changes/optimize-sdd-token-efficiency/{specs,design.md,test_plan.md}
+#   対象: UT-03, UT-04
+# =============================================================================
+
+Describe 'Group 2 (optimize-sdd-token-efficiency): スキル効率化・Apply Verify/UAT・Archive LLMレビュー廃止' {
+    It '[UT-03] openspec-kit/skills/sdd-apply/references/verify-fallback.md が存在し、OpenSpec 1.15.0 準拠3観点・SSoT整合・ロールバック安全性・重要度分類を含む' {
+        $fallbackPath = Join-Path (Join-Path (Get-SkillDir 'sdd-apply') 'references') 'verify-fallback.md'
+        Test-Path -LiteralPath $fallbackPath -PathType Leaf | Should -BeTrue -Because 'sdd-apply/references/verify-fallback.md が必要です'
+
+        $raw = Read-Utf8 $fallbackPath
+        $raw | Should -Match 'OpenSpec\s*1\.15\.0' -Because 'OpenSpec 1.15.0 準拠の明記が必要です'
+        $raw | Should -Match 'Completeness' -Because 'Completeness 観点が必要です'
+        $raw | Should -Match 'Correctness' -Because 'Correctness 観点が必要です'
+        $raw | Should -Match 'Coherence' -Because 'Coherence 観点が必要です'
+        $raw | Should -Match 'SSoT' -Because 'メイン仕様 SSoT 整合の検証観点が必要です'
+        $raw | Should -Match 'ロールバック' -Because 'ロールバック安全性の検証観点が必要です'
+        $raw | Should -Match 'CRITICAL'
+        $raw | Should -Match 'WARNING'
+        $raw | Should -Match 'SUGGESTION'
+
+        $skillMd = Read-Utf8 (Join-Path (Get-SkillDir 'sdd-apply') 'SKILL.md')
+        $targets = @(Get-MarkdownLinkTargets $skillMd | ForEach-Object { $_ -replace '^\./', '' })
+        $targets | Should -Contain 'references/verify-fallback.md' -Because 'sdd-apply/SKILL.md から references/verify-fallback.md へのリンクが必要です'
+    }
+
+    It '[UT-03] sdd-apply/SKILL.md および antigravity-orchestration.md に機能グループ単位・セッション区切り・スコープ限定・Cycle 2+差分限定再レビューが明記されている' {
+        $skillMd = Read-Utf8 (Join-Path (Get-SkillDir 'sdd-apply') 'SKILL.md')
+        $orchMd = Read-Utf8 (Join-Path (Join-Path (Get-SkillDir 'sdd-apply') 'references') 'antigravity-orchestration.md')
+        $combined = $skillMd + "`n" + $orchMd
+
+        $skillMd | Should -Match '機能グループ' -Because '機能グループ単位のサイクル明記が必要です'
+        $skillMd | Should -Match '単一グループ' -Because 'グループ見出しがない場合は単一グループとして扱う旨の明記が必要です'
+        $combined | Should -Match '(?:親)?セッション.{0,20}(?:区切|リセット|切り)' -Because 'グループごとの親セッション区切りの明記が必要です'
+        $combined | Should -Match '(?:ケース\s*ID|対象ケース|UT-).{0,40}(?:限定|のみ|渡す)' -Because 'サブエージェントへのスコープ限定入力の明記が必要です'
+        $combined | Should -Match '(?:要約|サマリ).{0,25}(?:限定|のみ|返却)' -Because 'サブエージェントからの要約返却限定の明記が必要です'
+        $skillMd | Should -Match 'Cycle\s*2' -Because 'Cycle 2+ の再レビュー手順が必要です'
+        $skillMd | Should -Match 'LGTM:\s*false' -Because 'LGTM: false ロール限定再レビューの明記が必要です'
+        $skillMd | Should -Match '波及' -Because '仕様変更波及ロールの再レビュー条件の明記が必要です'
+        $skillMd | Should -Match '差分' -Because '修正差分・未解消指摘限定の再レビュー明記が必要です'
+    }
+
+    It '[UT-03] sdd-apply/SKILL.md（および antigravity-orchestration.md）に DoD 一括実行 → se-reviewer(pro) 1体 Verify ハイブリッド → UAT 提示4項目・差し戻しルートが明記されている' {
+        $skillMd = Read-Utf8 (Join-Path (Get-SkillDir 'sdd-apply') 'SKILL.md')
+        $orchMd = Read-Utf8 (Join-Path (Join-Path (Get-SkillDir 'sdd-apply') 'references') 'antigravity-orchestration.md')
+        $combined = $skillMd + "`n" + $orchMd
+
+        # DoD 一括実行
+        $skillMd | Should -Match 'DoD'
+        $skillMd | Should -Match 'test-results' -Because 'DoD エビデンス出力先の明記が必要です'
+
+        # se-reviewer (pro) 1体による Apply 完了時 Verify と 5 エージェント横断検出
+        $skillMd | Should -Match 'se-reviewer' -Because 'Apply 完了時 Verify は se-reviewer が担当します'
+        $combined | Should -Match '(?s)se-reviewer.{0,80}pro' -Because 'se-reviewer は pro tier で起動する明記が必要です'
+        foreach ($agentDir in @('.agents/skills/openspec-verify-change', '.claude/skills/openspec-verify-change', '.github/skills/openspec-verify-change', '.opencode/skills/openspec-verify-change', '.hermes/skills/openspec-verify-change')) {
+            $skillMd | Should -Match ([regex]::Escape($agentDir)) -Because "5エージェント横断検索先 $agentDir の明記が必要です"
+        }
+        $skillMd | Should -Match 'references/verify-fallback\.md' -Because '公式 Verify スキル不在/読取エラー時のフォールバック先明記が必要です'
+        $skillMd | Should -Match '(?:不在|読み?取りエラー|読取エラー)' -Because 'フォールバック発動条件の明記が必要です'
+
+        # 重要度読み替え表・最大3サイクル・エスカレーション・reviews.md 記録形式・Verify 後コミット
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*CRITICAL[^\r\n]*LGTM:\s*false[^\r\n]*$' -Because '重要度読み替え表の CRITICAL 行に LGTM: false（阻止）が必要です'
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*Scenario not covered[^\r\n]*LGTM:\s*false[^\r\n]*$' -Because '重要度読み替え表の Scenario not covered 行に LGTM: false（阻止）が必要です'
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*乖離[^\r\n]*LGTM:\s*false[^\r\n]*$' -Because '重要度読み替え表の 仕様・設計乖離 行に LGTM: false（阻止）が必要です'
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*SUGGESTION[^\r\n]*LGTM:\s*true[^\r\n]*$' -Because '重要度読み替え表の SUGGESTION 行に LGTM: true（進行可）が必要です'
+        $skillMd | Should -Match '(?s)Not verified.{0,300}(?:外部環境制約|検証不能).{0,150}(?:他に阻止事項がない|阻止事項がない).{0,150}\[HOLD-(?:01|xx)\].{0,150}条件付き\s*`?LGTM:\s*true`?.{0,150}UAT' -Because 'Not verified は外部環境制約で検証不能かつ他に阻止事項がない場合のみ [HOLD-xx] を記録した条件付き LGTM: true として UAT でユーザー判断を仰ぐ旨の明記が必要です'
+        $skillMd | Should -Match '最大\s*3\s*サイクル'
+        $skillMd | Should -Match 'エスカレーション'
+        $skillMd | Should -Match '\*\*フェーズ\*\*:\s*apply-verify' -Because 'reviews.md へ - **フェーズ**: apply-verify を記録する指示が必要です'
+        $skillMd | Should -Match '\*\*レビュアー\*\*:\s*se\b' -Because 'reviews.md へ - **レビュアー**: se (se-reviewer) を記録する指示が必要です'
+        $skillMd | Should -Match '\*\*使用プロトコル\*\*:' -Because 'reviews.md へ - **使用プロトコル**: を記録する指示が必要です'
+        $skillMd | Should -Match '(?s)###\s*2-6\..*?(?:修正.{0,40}(?:Gate\s*2|verify-gate).{0,40}再(?:確認|実行)|Gate\s*2.{0,40}再(?:確認|実行)).{0,120}(?:コミット|git commit).*?###\s*3\.' -Because '2-6 Verify 完了後（修正発生時は Gate 2 再確認後）のコミット手順の明記が必要です'
+
+        # UAT 提示 4 項目・差し戻しルート
+        $skillMd | Should -Match 'UAT'
+        $skillMd | Should -Match '(Acceptance Criteria|受け入れ基準)' -Because 'UAT 提示項目1: 受け入れ基準達成状況が必要です'
+        $skillMd | Should -Match '(DoD|カバレッジ).{0,30}(エビデンス|結果)' -Because 'UAT 提示項目2: DoD エビデンスが必要です'
+        $skillMd | Should -Match 'Verify.{0,20}(結果|サマリ)' -Because 'UAT 提示項目3: Verify 結果が必要です'
+        $skillMd | Should -Match '動作確認' -Because 'UAT 提示項目4: 動作確認手順が必要です'
+        $skillMd | Should -Match '差し戻し' -Because 'UAT 差し戻しルートの明記が必要です'
+        $skillMd | Should -Match '(specs/|design\.md).{0,40}(更新|修正).{0,60}(Verify|再\s*Verify)' -Because '仕様変更を伴う UAT 差し戻しルート（specs/・design.md 更新後の再 Verify）の明記が必要です'
+    }
+
+    It '[UT-04] 廃止された run_archive_review.py および checklist_archive.md（ならびに空の sdd-archive/scripts/）が存在しない' {
+        $archiveScript = Join-Path (Join-Path (Get-SkillDir 'sdd-archive') 'scripts') 'run_archive_review.py'
+        $archiveScriptsDir = Join-Path (Get-SkillDir 'sdd-archive') 'scripts'
+        $archiveChecklist = Join-Path (Join-Path $script:KitRootPath 'templates') 'checklist_archive.md'
+
+        Test-Path -LiteralPath $archiveScript | Should -BeFalse -Because '廃止された run_archive_review.py は削除されている必要があります'
+        Test-Path -LiteralPath $archiveScriptsDir | Should -BeFalse -Because '空になった sdd-archive/scripts/ ディレクトリも削除されている必要があります'
+        Test-Path -LiteralPath $archiveChecklist | Should -BeFalse -Because '廃止された checklist_archive.md は削除されている必要があります'
+    }
+
+    It '[UT-04] sdd-archive の SKILL.md・antigravity-orchestration.md・sdd-reference.md から 4ロール総括レビュー起動指示が廃止され、UAT承認済み開始・LLM起動ゼロ・Gate 3・Archive・PR手順になっている' {
+        $archiveDir = Get-SkillDir 'sdd-archive'
+        $skillMd = Read-Utf8 (Join-Path $archiveDir 'SKILL.md')
+        $orchMd = Read-Utf8 (Join-Path (Join-Path $archiveDir 'references') 'antigravity-orchestration.md')
+        $refMd = Read-Utf8 (Join-Path (Join-Path $archiveDir 'references') 'sdd-reference.md')
+
+        foreach ($pair in @(
+                @{ Name = 'sdd-archive/SKILL.md'; Content = $skillMd },
+                @{ Name = 'sdd-archive/references/antigravity-orchestration.md'; Content = $orchMd },
+                @{ Name = 'sdd-archive/references/sdd-reference.md'; Content = $refMd }
+            )) {
+            $pair.Content | Should -Not -Match 'run_archive_review\.py' -Because "$($pair.Name) に廃止された run_archive_review.py の参照を残してはなりません"
+            $pair.Content | Should -Not -Match 'checklist_archive\.md' -Because "$($pair.Name) に廃止された checklist_archive.md の参照を残してはなりません"
+            $pair.Content | Should -Not -Match '4\s*ロール.{0,20}(起動|並列|総括レビューを?実施|レビューを?実行)' -Because "$($pair.Name) に 4 ロール総括レビューの起動指示を残してはなりません"
+        }
+
+        $skillMd | Should -Match 'UAT.{0,20}承認' -Because 'sdd-archive/SKILL.md に UAT 承認済みの開始条件が必要です'
+        $skillMd | Should -Match 'LLM.{0,20}(?:起動|サブエージェント).{0,15}(?:0|ゼロ|しない|行わない|不要|なし)' -Because 'LLM サブエージェント起動ゼロの明記が必要です'
+        $skillMd | Should -Match 'handover\.md'
+        $skillMd | Should -Match 'verify-gate'
+        $skillMd | Should -Match 'openspec archive'
+        $skillMd | Should -Match 'gh pr create'
+
+        $orchMd | Should -Match '(?:LLM|サブエージェント).{0,25}(?:起動しない|起動ゼロ|0\s*回|使用しない|起動せず)' -Because 'sdd-archive/references/antigravity-orchestration.md に LLM サブエージェントを起動しない旨の明記が必要です'
+        $orchMd | Should -Match '(?:Apply\s*完了時|apply-verify|se-reviewer).{0,40}(?:実施済み|完了済み)' -Because 'Verify は Apply 完了時に実施済みである旨の明記が必要です'
+        $orchMd | Should -Not -Match 'invoke_subagent\s*\(' -Because 'sdd-archive のオーケストレーションガイドに invoke_subagent 呼び出しを残してはなりません'
+    }
+
+    It '[UT-04] sdd-propose/SKILL.md にロール別担当セクション限定・Cycle 2+ NGロール差分再レビュー・roles 引数指定が明記され、sdd-reference.md に git checkout {{BASE_BRANCH}} が維持されている' {
+        $proposeDir = Get-SkillDir 'sdd-propose'
+        $skillMd = Read-Utf8 (Join-Path $proposeDir 'SKILL.md')
+        $refMd = Read-Utf8 (Join-Path (Join-Path $proposeDir 'references') 'sdd-reference.md')
+
+        $skillMd | Should -Match '担当セクション' -Because 'ロール別担当セクション限定の明記が必要です'
+        $skillMd | Should -Match 'user-reviewer'
+        $skillMd | Should -Match 'se-reviewer'
+        $skillMd | Should -Match 'Cycle\s*2' -Because 'Cycle 2+ の差分再レビュー手順が必要です'
+        $skillMd | Should -Match 'LGTM:\s*false' -Because 'NG ロール限定再レビューの明記が必要です'
+        $skillMd | Should -Match '波及' -Because '仕様変更波及ロールの再レビュー条件が必要です'
+        $skillMd | Should -Match '\broles\b' -Because 'run_propose_review.py への roles 引数指定の明記が必要です'
+
+        $refMd | Should -Match 'git checkout \{\{BASE_BRANCH\}\}' -Because 'sdd-propose/references/sdd-reference.md の git checkout {{BASE_BRANCH}} は維持される必要があります'
+    }
+
+    It '[UT-04] openspec-kit/agents/*.md の全6ロール定義に廃止済み checklist_archive.md への参照が残存していない' {
+        foreach ($role in $script:AllAgents) {
+            $agent = Get-ParsedAgent $role
+            $agent.Raw | Should -Not -Match 'checklist_archive\.md' -Because "$role.md に廃止された checklist_archive.md への参照を残してはなりません"
+        }
+    }
+
+    It '[UT-03] openspec-kit/agents/se-reviewer.md に apply-verify・openspec-verify-change・verify-fallback.md が含まれ、.agents/ 固定パスに依存していない' {
+        $se = Get-ParsedAgent 'se-reviewer'
+        $se.Raw | Should -Match 'apply-verify' -Because 'se-reviewer.md に apply-verify フェーズの明記が必要です'
+        $se.Raw | Should -Match 'openspec-verify-change' -Because 'se-reviewer.md に公式 openspec-verify-change 参照が必要です'
+        $se.Raw | Should -Match 'verify-fallback\.md' -Because 'se-reviewer.md に verify-fallback.md 参照が必要です'
+        $se.Raw | Should -Not -Match '\.agents/skills/sdd-apply/references/verify-fallback\.md' -Because '.agents/ 決め打ち固定パスではなく解決済みパス／導入済みエージェント配下を参照する必要があります'
+        $se.Raw | Should -Match '(?:解決済み|導入済み|該当|対象)エージェント|親(?:エージェント)?から(?:渡|指定)' -Because '解決済みパスまたは導入済みエージェント配下を参照する旨の明記が必要です'
     }
 }

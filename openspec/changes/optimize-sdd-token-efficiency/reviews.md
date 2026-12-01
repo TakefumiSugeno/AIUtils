@@ -698,3 +698,159 @@ SUMMARY: failures=0
 - **保留指摘（申し送り）**: なし
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 通過後に Group 1 コミット → Group 2 へ進行
+
+---
+
+## Group 2 Apply レビュー Cycle 1: Task 2.4 (`pg-reviewer` / `qa-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 2.4 Group 2 レビュー（スキル責務再定義・Verify/UAT・Archive LLM 廃止・インストーラ更新）
+- **レビュアー**: pg (`pg-reviewer`) / qa (`qa-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`, `openspec/templates/checklist_apply_test.md`
+- **対象成果物**: `openspec-kit/install.ps1`, `openspec-kit/install.sh`, `openspec-kit/skills/sdd-apply/references/verify-fallback.md`, `openspec-kit/skills/sdd-{propose,apply,archive}/**`, `openspec-kit/agents/*.md`, `openspec-kit/README.md`, `tests/openspec-kit.{agents-skills,install,sh}.Tests.ps1`
+
+---
+
+### 1. 挑戦的設問への回答（要約）
+
+- **PG Reviewer（§2, §3）**: ① `install.ps1:437`（`Get-ChildItem -ErrorAction SilentlyContinue`）と `install.sh:608`（`ls -A` 失敗時エラー手順未出力）における空ディレクトリ判定のエラー握りつぶし・パリティ不備、② `agents/se-reviewer.md:20` の `.agents/` 決め打ちフォールバックパス、③ `sdd-apply` の 2-6 Verify 後コミット手順欠落と `Not verified`（外部環境制約）時の `LGTM: false` デッドロック矛盾、④ `run_propose_review.py` の `roles` 引数による差分限定表現の乖離、⑤ `install.ps1` / `install.sh` クリーンアップと `config.yaml` 警告の重複削減案（30〜50% 削減）を指摘した。
+- **QA Reviewer（§1 Adversarial QA & テスト §1〜§4）**: `install.ps1` に対する 12 ケースの破壊テスト（カスタムファイル共存、ディレクトリ衝突、ロック時削除失敗停止、特殊文字パス、ReadOnly 属性、同期一致・レガシー参照 0 件）は全件 Pass で堅牢性を確認。一方、テストコード側のミューテーション死角として ① 非空 `sdd-archive/scripts/` 保護と `-SkipConfig` なし並置時 `config.yaml` 警告テストの欠落、② `sdd-apply` 重要度読み替え表の行単位分類検証・`- **レビュアー**: se` 検証・`openspec-kit/agents/*.md` 検証の欠落、③ `sh.Tests.ps1` 削除失敗停止テストと `[UT-18]` 他エージェント配下存在ケースの補完を指摘した。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/install.ps1`（§5b, §6, §10）、`openspec-kit/skills/**`
+- **破壊テストコード名**: 一時スクラッチ `adv_qa_install.ps1`（9 ケース）・`adv_qa_install_round2.ps1`（3 ケース）、およびレガシー参照スキャン（実行後削除済み）
+- **実行コマンド**: `pwsh -NoProfile -File '<scratch>/adv_qa_install*.ps1'`
+- **実行判定**: 堅牢性確認（Green / 全 12 ケース Pass、レガシー参照 0 件）
+- **実行ログ要約**:
+
+```text
+[adv_qa_install.ps1] total=9, passed=9, failed=0 (CaseA_CoexistCustomAndHidden .. CaseI_SpecialCharsInTargetPath)
+[adv_qa_install_round2.ps1] total=3, passed=3, failed=0 (CaseJ_ReadOnlyLegacyFileAndDir .. CaseL_RepoSyncAndAgentsSize: AGENTS.md=12525B)
+[Legacy Ref Scan across openspec-kit/] FOUND_LEGACY_REF=0
+```
+
+---
+
+### 3. 指摘事項（Group 2 Cycle 1）
+
+#### 指摘1（PG 指摘 1）
+
+- **内容**: `install.ps1:437` の `Get-ChildItem -ErrorAction SilentlyContinue` によるエラー握りつぶしと `install.sh:608` の `ls -A` 失敗時エラー手順未出力を是正し、列挙失敗時は原因・対象パス・手動復旧コマンドを明示して非ゼロ終了させる。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 権限エラー時の原因隠蔽と PS1/SH 間のエラーハンドリング不整合を解消するため。
+- **対応コミット**: Group 2 Cycle 2 修正にて反映
+
+#### 指摘2（PG 指摘 2）
+
+- **内容**: `openspec-kit/agents/se-reviewer.md:20` の `.agents/` 決め打ちフォールバックパスを、導入済みエージェント配下または親エージェントが解決して渡すパスへ修正する（`sdd-apply/SKILL.md` でも解決済みパス渡しを明記）。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: `antigravity` を含まないターゲット指定環境（`.claude/` のみ等）でのパス不在エラーを防ぐため。
+- **対応コミット**: Group 2 Cycle 2 修正にて反映
+
+#### 指摘3（PG 指摘 3）
+
+- **内容**: `sdd-apply/SKILL.md`・`antigravity-orchestration.md` に 2-6 Verify 後の最終コミット手順（修正発生時の Gate 2 再確認含む）を明記し、`Not verified`（外部環境制約かつ他に阻止事項がない場合）の扱いについて「制約理由・範囲外箇所を `[HOLD-01]` 形式で明記した条件付き `LGTM: true` として UAT でユーザー判断を仰ぎ、不承認時は差し戻す」形へ整理し Gate 3 とのデッドロック矛盾を解消する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: ワークフロー遷移の閉合性（Apply → UAT → Archive / Gate 3）を保証するため。
+- **対応コミット**: Group 2 Cycle 2 修正にて反映
+
+#### 指摘4（PG 指摘 4・5）
+
+- **内容**: `sdd-propose` における `run_propose_review.py` の `roles` 引数と差分限定再レビュー手段（`invoke_subagent` 等）の区別を明確化し、`install.ps1` / `install.sh` のクリーンアップ・相対パス・`config.yaml` 警告の重複をヘルパー統合で削減する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 指示の曖昧さとスクリプト内の重複コード（約 30〜50%）を解消するため。
+- **対応コミット**: Group 2 Cycle 2 修正にて反映
+
+#### 指摘5（QA 指摘 1）
+
+- **内容**: `install.Tests.ps1` / `sh.Tests.ps1` に、① `sdd-archive/scripts/` 内に `.gitkeep` / `custom_helper.py` 共存時の `--force` / `-Force` 非誤削除テスト、② `-SkipConfig` / `--skip-config` なし並置時（`config.kit.yaml` 出力経路）の `checklist_archive.md` 警告テストを追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 空ディレクトリ限定削除と並置経路の警告分岐に対するミューテーション死角を解消するため。
+- **対応コミット**: Group 2 Cycle 2 修正にて反映
+
+#### 指摘6（QA 指摘 2）
+
+- **内容**: `agents-skills.Tests.ps1` の `sdd-apply` 重要度読み替え表チェックを行単位（`CRITICAL` / `Scenario not covered` / `仕様・設計からの乖離` → `LGTM: false` 阻止、`SUGGESTION` → `LGTM: true` 進行可）と `- **レビュアー**: se` 検証へ強化し、`openspec-kit/agents/*.md` 全 6 ロールの `checklist_archive.md` 参照不在・`se-reviewer.md` の `apply-verify` / `verify-fallback.md` 記載検証を追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 甘いアサーションとエージェント定義テストの網羅欠落を解消するため。
+- **対応コミット**: Group 2 Cycle 2 修正にて反映
+
+#### 指摘7（QA 指摘 3）
+
+- **内容**: `sh.Tests.ps1` への削除失敗時エラー停止テスト（読み取り専用/ファイル置換等による検証）の追加、および `[UT-18]` での他エージェント配下（ターゲット外 `.claude/skills/openspec-verify-change/SKILL.md` 存在時）での不在案内抑止テストを追加する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: PS1/SH 異常系テストのパリティと UT-18 の仕様網羅を完全一致させるため。
+- **対応コミット**: Group 2 Cycle 2 修正にて反映
+
+---
+
+### 4. 判定（Group 2 Cycle 1）
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー（テスト補強およびプロダクションコード修正・再同期後に Cycle 2 差分再レビューを実施）
+
+---
+
+## Group 2 Apply 差分再レビュー Cycle 2: Task 2.4 (`pg-reviewer` / `qa-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 2.4 Group 2 差分再レビュー（Cycle 1 指摘 1〜7 解消確認・破壊テスト再検証）
+- **レビュアー**: pg (`pg-reviewer`) / qa (`qa-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`, `openspec/templates/checklist_apply_test.md`
+- **対象成果物**: `openspec-kit/install.ps1`, `openspec-kit/install.sh`, `openspec-kit/agents/se-reviewer.md`, `openspec-kit/skills/sdd-{apply,propose}/**`, `tests/openspec-kit.{agents-skills,install,sh}.Tests.ps1`, および同期先一式
+
+---
+
+### 1. 挑戦的設問への回答（是正確認サマリ）
+
+- **PG Reviewer（Cycle 2）**: ① `install.ps1:450-460` の `Get-ChildItem -ErrorAction Stop` ＋ `try/catch` と `install.sh:630-635` の `ls -A` エラー捕捉による例外握りつぶし廃止、② `agents/se-reviewer.md:20` の `.agents/` 決め打ちフォールバック廃止、③ `sdd-apply` の 2-6 Verify 後コミット手順明記および `Not verified`（外部環境制約時 `[HOLD-xx]` 付き条件付き `LGTM: true`）統一による Gate 3 デッドロック解消、④ `run_propose_review.py` `roles` 引数の責務明確化、⑤ `ConvertTo-TargetRelativePath` / `Remove-LegacyItem` / `configPreserved` 統合による重複削減（PS1/SH 対称実装）をすべて確認（`LGTM: true`）。
+- **QA Reviewer（Cycle 2）**: リファクタ後の `install.ps1` に対する Cycle 2 破壊テスト 4 ケース（AST 0 エラー・`Get-ChildItem -ErrorAction Stop` 捕捉・ロック停止・`-WhatIf` と特殊文字パス削除・`$configPreserved` マトリクス・正規表現直接評価 12 項目・5 エージェント同期一致）で全件 Pass を実測確認。テストコード側も非空 `scripts/` 保護・並置時 `config.yaml` 警告・ターゲット外公式 Verify 抑止・`sh.Tests.ps1` ロック停止・重要度表行単位分類・`agents/*.md` 検証がすべて補強されミューテーション死角が解消されたことを確認（`LGTM: true`）。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/install.ps1`（`ConvertTo-TargetRelativePath`, `Remove-LegacyItem`, `Get-ChildItem -ErrorAction Stop`, `$configPreserved`）、`openspec-kit/install.sh`、`openspec-kit/skills/**`
+- **破壊テストコード名**: 一時スクラッチ `adv_qa_cycle2.ps1`（4 ケース、実行後削除済み・ワークツリー無変更）
+- **実行コマンド**: `pwsh -NoProfile -File '<scratch>/adv_qa_cycle2.ps1'`
+- **実行判定**: 堅牢性確認（Green / 落とせず）
+- **実行ログ要約**:
+
+```text
+C2_1_AstGciStopAndLockStop                  True astErrors=0, gciCaught=True, lockOk=True
+C2_2_RemoveLegacyItemWhatIfAndSpecialPath   True wiExit=0, keptAfterWi=True, goneAfterForce=True
+C2_3_ConfigPreservedMatrix                  True skipAndOverwrite=True, sideBySideWhatIf=True, overwriteOnly=True
+C2_4_DirectRegexAndSyncCheck                True failed=[] (checked=12)
+SUMMARY: total=4, passed=4, failed=0
+```
+
+---
+
+### 3. 指摘事項
+
+なし（理由: Group 2 Cycle 1 の全 7 指摘が修正・テスト補強・再同期され、Pester 3 スイート 166/166 Pass および Cycle 2 破壊テスト全件 Pass を確認済み）
+
+---
+
+### 4. 判定（Group 2 最終）
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 検証通過後に Group 2 コミット → Group 3 へ進行
