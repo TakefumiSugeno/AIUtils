@@ -26,8 +26,8 @@
 | `skills/sdd-propose/`               | Gate 0 → 規模レベル判定 → `test_plan.md` → User/SEレビュー → Gate 1 検証スキル（`SKILL.md`・`references/`・`scripts/`）     |
 | `skills/sdd-apply/`                 | `qa-tester`(Red) → `pg-implementer`(Green/Refactor) → `pg/qa-reviewer` → Gate 2 検証スキル（`SKILL.md`・`references/`）     |
 | `skills/sdd-archive/`               | DoD確認 → `handover.md` → 全ロール総括レビュー → Gate 3 検証 → Archive & PR スキル（`SKILL.md`・`references/`・`scripts/`） |
-| `scripts/verify-gate.ps1` / `.sh`    | フェーズゲート（`pre-propose` / `propose` / `apply` / `archive`）を機械的に検査するスクリプト（PowerShell / Bash）        |
-| `install.ps1` / `install.sh`        | 対象プロジェクトへの導入・5エージェントスキル多面展開・旧 `workflows/sdd-*.md` 退避（`.bak`）スクリプト                  |
+| `scripts/verify-gate.ps1` / `.sh`   | フェーズゲート（`pre-propose` / `propose` / `apply` / `archive`）を機械的に検査するスクリプト（PowerShell / Bash）          |
+| `install.ps1` / `install.sh`        | 対象プロジェクトへの導入・5エージェントスキル多面展開・旧 `workflows/sdd-*.md` 退避（`.bak`）スクリプト                     |
 
 ## 設計背景（Why / トレードオフ）
 

@@ -438,3 +438,263 @@
 - **条件付きLGTM**: なし
 - **保留指摘（申し送り）**: なし
 - **次のアクション**: 次フェーズへ（Gate 1 検証・ユーザー合意後に Apply へ進む）
+
+---
+
+## Group 1 Apply レビュー Cycle 1: Task 1.3 (`pg-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 1.3 Group 1 レビュー（テンプレート・規約スリム化および `run_propose_review.py` 担当セクション・`roles` 対応）
+- **レビュアー**: pg (`pg-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`（§2, §3）
+- **対象成果物**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`, `openspec-kit/templates/{test_plan,review_record,handover,checklist_propose,checklist_apply_impl,checklist_apply_test}.md`, `openspec-kit/AGENTS.openspec.md`, `openspec-kit/config.yaml`, `openspec/config.yaml`
+
+---
+
+### 1. 挑戦的設問への回答（§2・§3 担当セクションのみ）
+
+#### 設問1（§2-1, §2-2）: 暗黙の前提の告発と例外握りつぶし検証
+
+- **確認内容・回答**: `run_propose_review.py` に例外握りつぶしや不正フォールバックはないことを確認。一方、① `checklist_propose.md:8` に「すべての設問に...`reviews.md` に追記してください」と単一ライター原則・担当限定に反する旧文言が残存（`:34` にも `（または QA Reviewer）` が残存）し、`checklist_apply_impl.md:8` 等にも担当限定・単一ライター返却の明記がない問題、② `review_record.md:43,57-58` の本文側にリテラル `[HOLD-01]` が例示されており、消し忘れた場合に Gate 3 で誤 FAIL または「解消済み」誤判定（偽陰性）を引き起こす問題を特定した。
+- **確認根拠**: `openspec-kit/templates/checklist_propose.md:8,34`, `openspec-kit/templates/checklist_apply_impl.md:8`, `openspec-kit/templates/review_record.md:43,57-58`, `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py:40-97`
+
+#### 設問2（§3-1, §3-2）: 30% コード削減提案と AI アンチパターン検証
+
+- **確認内容・回答**: `run_propose_review.py`（105 行）の `ROLES` / `AGENT_FILES` / `ROLE_SECTIONS` 三重列挙を `ROLES = tuple(ROLE_SECTIONS)` に統合し、`_resolve_change_name()` と `_resolve_roles()` の重複 `args` 検証・文字列/シーケンス分岐を統合することで約 27% 削減できるリファクタ案を提示した。
+- **確認根拠**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py:18-105`
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: 対象外（`qa-reviewer` 担当）
+- **破壊テストコード名**: 対象外
+- **実行コマンド**: 対象外
+- **実行判定**: 対象外
+- **実行ログ要約**:
+
+```text
+対象外（§1 Adversarial QA は qa-reviewer が実施）
+```
+
+---
+
+### 3. 指摘事項（`pg-reviewer` Group 1 Cycle 1）
+
+#### 指摘1
+
+- **内容**: `checklist_propose.md:8` の「すべての設問に...`reviews.md` に追記してください」および `:34` の `（または QA Reviewer）`、ならびに `checklist_apply_impl.md:8`・`checklist_apply_test.md` の冒頭指示を、「担当セクションのみを検証し、`reviews.md` は直接編集せず `review_record.md` 形式で親エージェントへ返却する」内容へ統一すること。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: チェックリスト本文とプロンプトの指示衝突による担当外検証や `reviews.md` 直接書き込み試行を排除するため。
+- **対応コミット**: Group 1 Cycle 2 修正にて反映
+
+#### 指摘2
+
+- **内容**: `review_record.md:43,57-58` の本文側例示のリテラル `[HOLD-01]` を、Gate 3 の `\[HOLD-[0-9]{2,}\]` にマッチしない `[HOLD-xx]` 表記（HTML コメント内の `[HOLD-01]` 形式説明は維持）に変更すること。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: テンプレート記入時の消し忘れによる Gate 3 誤検知および解消済み誤認（偽陰性）を防ぐため。
+- **対応コミット**: Group 1 Cycle 2 修正にて反映
+
+#### 指摘3
+
+- **内容**: `run_propose_review.py` の `ROLES` / `AGENT_FILES` / `ROLE_SECTIONS` 三重列挙および `_resolve_change_name()` / `_resolve_roles()` の重複引数検証を簡素化するリファクタ（約 27% コード削減）。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 重複定義を排除して可読性・保守性を高めるため。
+- **対応コミット**: Group 1 Cycle 2 修正にて反映
+
+---
+
+### 4. 判定（`pg-reviewer` Group 1 Cycle 1）
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+## Group 1 Apply レビュー Cycle 1: Task 1.3 (`qa-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 1.3 Group 1 QA レビュー（Adversarial QA + テストコードレビュー）
+- **レビュアー**: qa (`qa-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`（§1）、`openspec/templates/checklist_apply_test.md`（§1〜§4）
+- **対象成果物**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`, `openspec-kit/templates/*.md`, `openspec-kit/AGENTS.openspec.md`, `openspec-kit/config.yaml`, `tests/openspec-kit.agents-skills.Tests.ps1`
+
+---
+
+### 1. 挑戦的設問への回答（担当セクションのみ）
+
+#### 設問1（実装 §1 Adversarial QA & テスト §1〜§4）: 破壊テスト・トートロジー・甘いアサーション・ミューテーション・フレーキー検証
+
+- **確認内容・回答**: `run_propose_review.py` に対し 57 ケースの単体破壊テスト＋ 19 ケースの `runpy` E2E 破壊テストを実行し、`main()` 経路は全異常入力を `ValueError` で拒否して堅牢であることを確認（ただし `_build_prompt()` 単体直接呼び出し時のみ未検証・`KeyError` となる点を Minor 指摘）。一方、`tests/openspec-kit.agents-skills.Tests.ps1` のミューテーション検証にて、① `_resolve_roles()` のカンマ区切り文字列・重複ロール排除・非対応型/非文字列要素/空要素テストの欠落、② `[UT-01]` のセクション別担当ロール名検証・`[UT-05]` の 3 セクション厳密構成とケース ID 規約・`[UT-06]` の `AGENTS.openspec.md` 側 `C0/C1/C2` と `git checkout` および `review_record.md` の `apply-verify` / 行頭形式検証の不足を検出した。フレーキー要因（`sleep` 等）はなし。
+- **確認根拠**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py:60-105`, `tests/openspec-kit.agents-skills.Tests.ps1:873-1022`
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`（`_resolve_change_name()`, `_resolve_roles()`, `_build_prompt()`, `main()`）
+- **破壊テストコード名**: インライン Python 破壊テスト（57 単体ケース + 19 `runpy` ケース + 直接 CLI 実行、一時ファイルなし）
+- **実行コマンド**: `python -`（インライン異常値注入）および `python openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`
+- **実行判定**: 堅牢性確認（Green / `main()` 経由は全異常入力を `ValueError` で拒否、直接 CLI は `EXIT=2`。`_build_prompt()` 直接呼び出しの防御ガードのみ Minor 指摘）
+- **実行ログ要約**:
+
+```text
+1) _resolve_change_name / _resolve_roles 単体破壊テスト (57ケース): 全異常入力を ValueError で拒否 (failures=0)
+2) runpy.run_path 経由 E2E 破壊テスト (19ケース): 非対応型・空要素・非文字列要素すべて ValueError & launched_roles=[]、CSV/重複は正規化確認
+3) 直接 CLI 実行: stderr に代替手順を出力し EXIT=2
+```
+
+---
+
+### 3. 指摘事項（`qa-reviewer` Group 1 Cycle 1）
+
+#### 指摘1
+
+- **内容**: `tests/openspec-kit.agents-skills.Tests.ps1` の `[UT-02][IT-01]` に、`roles` 引数のカンマ区切り文字列（空白混じり `" se-reviewer , user-reviewer "`、不正末尾カンマ `"se-reviewer,"` 等）、重複ロール排除（`["se-reviewer", "se-reviewer"]`）、非対応型（`123`, `true`, `{}`）・リスト内非文字列要素・空要素、および単一ロール指定時の担当全見出し一致・担当外全見出し非含有の検証を追加すること。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: `_resolve_roles()` の文字列分割・重複排除・型チェック分岐に対するミューテーション死角を解消するため。
+- **対応コミット**: Group 1 Cycle 2 修正にて反映
+
+#### 指摘2
+
+- **内容**: `tests/openspec-kit.agents-skills.Tests.ps1` の `[UT-01]`（各チェックリストのセクション番号ごとの担当ロール名と冒頭の単一ライター・担当限定指示の検証）、`[UT-05]`（`test_plan.md` が `## 1.`〜`## 3.` の 3 セクション構成のみでありケース ID `UT-xx`/`IT-xx`/`E2E-xx` 付与規約を含むこと）、`[UT-06]`（`AGENTS.openspec.md` の `C0`/`C1`/`C2`・`git checkout` 保持、および `review_record.md` の `(?m)^-\s*\*\*解消済み保留タグ\*\*:` 行・`apply-verify` フェーズ・非コメント部の `[HOLD-xx]` 例示化）のアサーションを強化すること。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 甘いアサーションを排除し、仕様違反の改変を確実に検出できるようにするため。
+- **対応コミット**: Group 1 Cycle 2 修正にて反映
+
+#### 指摘3
+
+- **内容**: `run_propose_review.py` の `_build_prompt(role, change_name)` 単体直接呼び出し時にも `role not in ROLE_SECTIONS` や不正 `change_name` に対して `ValueError` を送出する防御ガードを追加すること。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 関数単体呼び出し時の安全性（Defense-in-Depth）を高めるため。
+- **対応コミット**: Group 1 Cycle 2 修正にて反映
+
+---
+
+### 4. 判定（`qa-reviewer` Group 1 Cycle 1）
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+## Group 1 Apply 再レビュー Cycle 2: Task 1.3 (`qa-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 1.3 Group 1 QA 差分再レビュー（`_build_prompt()` 防御ガード破壊テスト・補強後テストコード検証）
+- **レビュアー**: qa (`qa-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`（§1）、`openspec/templates/checklist_apply_test.md`（§1〜§4）
+- **対象成果物**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`, `tests/openspec-kit.agents-skills.Tests.ps1`
+
+---
+
+### 1. 挑戦的設問への回答（Cycle 2 差分検証）
+
+#### 設問1（実装 §1 Adversarial QA & テスト §1〜§4）
+
+- **確認内容・回答**: Cycle 1 のテストコード指摘（`[UT-01]`・`[UT-05]`・`[UT-06]`・`[UT-02][IT-01]` のミューテーション死角）はすべて解消されたことを確認した。一方、`_build_prompt()` 単体破壊テストにおいて、`role` に非ハッシュ可能型（`{}`, `["se-reviewer"]`）を渡した際に `line 73` の `if role not in ROLE_SECTIONS:` が `ValueError` ではなく `TypeError` を送出することを検出した。
+- **確認根拠**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py:72-76`, `tests/openspec-kit.agents-skills.Tests.ps1:873-1123`
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`（`_build_prompt()`, `_resolve_roles()`, `_resolve_change_name()`）
+- **破壊テストコード名**: インライン Python Cycle 2 破壊テスト（22 + 17 ケース、一時ファイルなし）
+- **実行コマンド**: `python -`（インライン異常値注入）
+- **実行判定**: バグ検出（Red / `dict`/`list` 型 `role` で `TypeError`）
+- **実行ログ要約**:
+
+```text
+PASS [_resolve_roles(...) 17ケース]: 異常系全件 ValueError / CSV・重複正常
+FAIL [_build_prompt(dict_role)]: expected ValueError, got TypeError (unhashable type: 'dict')
+FAIL [_build_prompt(list_role)]: expected ValueError, got TypeError (unhashable type: 'list')
+```
+
+---
+
+### 3. 指摘事項（`qa-reviewer` Group 1 Cycle 2）
+
+#### 指摘1
+
+- **内容**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py:73` を `if not isinstance(role, str) or role not in ROLE_SECTIONS:` へ修正し、非ハッシュ可能型でも `ValueError` を送出するよう統一した上で 5 エージェント配下へ再同期すること。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 破壊テストで検出された `TypeError` 露呈を解消し、`change_name` ガードと対称な型検証にするため。
+- **対応コミット**: Group 1 Cycle 3 修正にて反映
+
+---
+
+### 4. 判定（`qa-reviewer` Group 1 Cycle 2）
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー（`run_propose_review.py:73` 修正・再同期後に Cycle 3 差分再レビューを実施）
+
+---
+
+## Group 1 Apply 差分再レビュー Cycle 2/3: Task 1.3 (`pg-reviewer` Cycle 2 / `qa-reviewer` Cycle 3)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 1.3 Group 1 差分再レビュー（全指摘解消確認・破壊テスト再検証）
+- **レビュアー**: pg (`pg-reviewer`) / qa (`qa-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`, `openspec/templates/checklist_apply_test.md`
+- **対象成果物**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`, `openspec-kit/templates/{checklist_propose,checklist_apply_impl,checklist_apply_test,review_record}.md`, `tests/openspec-kit.agents-skills.Tests.ps1`, および同期先一式
+
+---
+
+### 1. 挑戦的設問への回答（是正確認サマリ）
+
+- **PG Reviewer（Cycle 2）**: チェックリスト 3 種の冒頭 `> [!IMPORTANT]` 統一・旧文言除去、`review_record.md` 本文側の `[HOLD-xx]` 化（HTML コメント内 `[HOLD-01]` ルール維持）、および `run_propose_review.py` の `ROLES = tuple(ROLE_SECTIONS)` / `AGENT_FILES` 廃止 / `_get_args()` 共通化 / `_build_prompt()` 防御ガード（`isinstance(role, str)` 含む）と 5 エージェント同期一致を確認（`LGTM: true`）。
+- **QA Reviewer（Cycle 3）**: `_build_prompt()` への非ハッシュ可能型（`dict`/`list`/`set`/`bytearray`/`slice`）を含む 25 件の異常入力・`runpy` 経由 7 ケース・直接 CLI `EXIT=2`・5 エージェント同期一致のすべてで `ValueError` 拒否と正常動作を実測確認。テストコード強化（`[UT-01]`, `[UT-02]`, `[UT-05]`, `[UT-06]`, `[IT-01]`）に退行がないことを確認（`LGTM: true`）。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`（`_build_prompt()`, `_resolve_roles()`, `_resolve_change_name()`, `main()`）
+- **破壊テストコード名**: インライン Python Cycle 3 破壊テスト（計 39 チェック、一時ファイルなし）
+- **実行コマンド**: `python -`（インライン異常値注入）および `python openspec-kit/skills/sdd-propose/scripts/run_propose_review.py`
+- **実行判定**: 堅牢性確認（Green / 落とせず）
+- **実行ログ要約**:
+
+```text
+PASS [_build_prompt(dict/list/set/bytearray/slice/int/bool/None/traversal 等25件)]: 全件 ValueError で拒否
+PASS [runpy(roles不正型・CSV・重複)]: 全異常系 ValueError / 起動0回、spaced_dup_csv 正常
+PASS [sync]: 5 エージェント配下 run_propose_review.py が正本と完全一致 / 直接 CLI 実行 EXIT=2
+SUMMARY: failures=0
+```
+
+---
+
+### 3. 指摘事項
+
+なし（理由: `pg-reviewer`・`qa-reviewer` 双方の全指摘が解消され、破壊テスト・Pester 65/65 Pass・5 エージェント同期一致を確認済み）
+
+---
+
+### 4. 判定（Group 1 最終）
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過後に Group 1 コミット → Group 2 へ進行
