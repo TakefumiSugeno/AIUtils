@@ -854,3 +854,258 @@ SUMMARY: total=4, passed=4, failed=0
 - **保留指摘（申し送り）**: なし
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 検証通過後に Group 2 コミット → Group 3 へ進行
+
+---
+
+## Group 3 Apply レビュー Cycle 1: Task 3.3 (`pg-reviewer` / `qa-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 3.3 Group 3 レビュー（`verify-gate.ps1` / `verify-gate.sh` 機械検証強化）
+- **レビュアー**: pg (`pg-reviewer`) / qa (`qa-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`, `openspec/templates/checklist_apply_test.md`
+- **対象成果物**: `openspec-kit/scripts/verify-gate.ps1`, `openspec-kit/scripts/verify-gate.sh`, `openspec/scripts/verify-gate.ps1`, `openspec/scripts/verify-gate.sh`, `tests/openspec-kit.{verify-gate,sh}.Tests.ps1`
+
+---
+
+### 1. 挑戦的設問への回答（要約）
+
+- **PG Reviewer（§2, §3）**: ① `- **レビュアー**:` の複数ロール併記（`pg / qa` 等）で後続ロールが取りこぼされる Critical バグ、② 保留タグの全文無差別抽出による散文誤 FAIL・`### 4. 判定` 見出し跨ぎ・SH マルチバイトブラケット誤マッチの Critical バグ、③ `git ls-files` 失敗時のエラー握りつぶし（偽 PASS フォールバック）および SH 版 `.git` Worktree 非対応、④ XML クォート内 `>`・コメント/CDATA・別属性 `failures='1'` 誤爆と UTF-16 非対応、⑤ 鮮度ループ・除外判定・保留検査・XML パースの重複削減リファクタ（約 25〜30% 削減）と `*.sh` / 大文字 `.MD` 整合を指摘。
+- **QA Reviewer（§1 Adversarial QA & テスト §1〜§4）**: `verify-gate.ps1` に対する 28 項目の破壊テストで 9 件のバグ（コードブロック内 ```` ``` ```` 誤爆、`.TrimStart('./')` による `.github/...` ドット始まりパス欠落、XML コメント/CDATA/属性値内文字列誤爆、`handover.md` HTML コメント内 `[HOLD-01]` 誤認、`### 4. 判定` 跨ぎ・末尾補足見出し誤ブロック化・バッククォート/語尾漏れ）を実測検出し、SH 版のプロセス置換エラー握りつぶし・`..` 中間パス破綻も確認。テスト側では 1 秒許容境界（`+1s`/`+2s`）・複数 XML 最古採用・非 Git 除外・甘いアサーション・`--evidence-dir` テスト欠落を指摘。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/scripts/verify-gate.ps1`（`ConvertFrom-ReviewsMarkdown`, `Resolve-EvidenceDirectory`, Gate 1〜3）および `verify-gate.sh`
+- **破壊テストコード名**: 一時スクラッチ `adv_qa_gate.ps1`（28 + 4 ケース、実行後削除済み・ワークツリー無変更）
+- **実行コマンド**: `pwsh -NoProfile -File '<scratch>/adv_qa_gate.ps1'`
+- **実行判定**: バグ検出（Red / 落とせた — 9 件の明確なバグ検出）
+- **実行ログ要約**:
+
+```text
+[PASS] AstParse, Space/Parens/Brackets in EvidenceDir, JapaneseFilename, DeletedFile, MultiXml, NonGitExclude, PesterSkip
+[BUG_DETECTED] 1a_CodeBlockInReviewsMd | 3a_DotfileUpdatedAfterXml (.TrimStart('./'))
+[BUG_DETECTED] 4a_XmlDeclBomCommentsCdataNested | 4b_XmlAttrContainsGtAndFakeFailures
+[BUG_DETECTED] 6a_BacktickPhaseAndFullWidthParens | 6b_UntaggedHoldFollowedByH3JudgmentWithHold01
+[BUG_DETECTED] 6c_HandoverHoldTagOnlyInHtmlComment | 6d_TrailingHeadingAfterApplyVerify | 6e_NoHeadingMultipleHoldsOneUntagged
+```
+
+---
+
+### 3. 指摘事項（Group 3 Cycle 1）
+
+#### 指摘1（PG 指摘 1 / QA 指摘 2 一部）
+
+- **内容**: `- **レビュアー**:` 複数ロール併記（例: `pg (pg-reviewer) / qa (qa-reviewer)`）で全ロールを個別に最新 `LGTM` 追跡するよう修正し、匿名 `LGTM: false` ブロック素通り・`- **フェーズ**:` のバッククォート除去漏れ・SH 版全角文字後続時の境界不整合・コードブロック ```` ``` ```` 除外・末尾補足見出しダミーブロック生成を修正する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: 本変更自身の `reviews.md` でも複数ロール併記・バッククォート・コードブロックが使われており、Gate 2/3 の正確な判定に必須なため。
+- **対応コミット**: Group 3 Cycle 2 修正にて反映
+
+#### 指摘2（PG 指摘 2 / QA 指摘 2 一部・4）
+
+- **内容**: 保留指摘タグ `[HOLD-01]` 等の抽出元を「指摘見出し行・`- **保留指摘（申し送り）**:` 行・`- **対応方針**: 保留` を含む保留指摘（かつ HTML コメント・コードブロック除外後）」に限定し、指摘セクション終端にレベル 3 見出し（`^#{1,3}\s+`）を含め、見出し無し複数保留・`保留とする` 語尾・`handover.md` の HTML コメント/コードブロック除外・SH 版マルチバイトブラケット外出しを修正する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: 説明文中の言及による Gate 3 誤 FAIL、および `handover.md` コメントや `### 4. 判定` 見出し跨ぎによる転記漏れ素通りを防ぐため。
+- **対応コミット**: Group 3 Cycle 2 修正にて反映
+
+#### 指摘3（PG 指摘 3 / QA 指摘 1・5）
+
+- **内容**: `git ls-files` / `git status` の非ゼロ終了時のエラー握りつぶし（偽 PASS フォールバック）を廃止し失敗停止させ、`verify-gate.ps1` の `.TrimStart('./')` を `^(?:\./)+` 正規表現置換に直して `.github/...` 等のドット始まりパス欠落を修正し、SH 版の `-d "$ROOT/.git"` を `-e "$ROOT/.git"`（Worktree 対応）および `..` 中間パス検査強化へ修正する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: Git エラー時の偽 PASS および `.github/` 等設定ファイルの鮮度検査漏れを防ぐため。
+- **対応コミット**: Group 3 Cycle 2 修正にて反映
+
+#### 指摘4（PG 指摘 4 / QA 指摘 3）
+
+- **内容**: PS1 版のテスト結果 XML 検査を DOM（`$xmlDoc` 要素走査）に一本化してコメント/CDATA/属性内文字列誤爆・UTF-16 非対応を解消し、SH 版 `inspect_test_xml` でも XML コメント/CDATA 除外およびクォート状態追跡による属性値内 `>` や別属性文字列の非誤認を実装する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 正当なテスト名（`->` 等）やコメント/CDATA を含む JUnit/NUnit XML での誤 FAIL を防ぐため。
+- **対応コミット**: Group 3 Cycle 2 修正にて反映
+
+#### 指摘5（PG 指摘 5）
+
+- **内容**: 鮮度ループ・除外判定（`ExcludeRel`/`ExcludePrefix`）・保留検査・XML パースの重複削減リファクタ、Skip 検査への `*.sh` 追加、`git status` の大文字 `.MD` 除外整合を実施する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 保守性向上と PS1/SH 完全パリティ確保のため。
+- **対応コミット**: Group 3 Cycle 2 修正にて反映
+
+#### 指摘6（QA 指摘 6）
+
+- **内容**: `tests/openspec-kit.{verify-gate,sh}.Tests.ps1` の甘いアサーション強化（ロール名境界・XML 失敗属性・0バイト/破損/0件理由・`[IT-02]` 出力比較・`--evidence-dir` 指定）およびミューテーション死角・検出バグ回帰テスト（`+1s`/`+2s` 境界、複数 XML 最古採用、非 Git 除外、親 `tests` なしマルチスイート、`#### 指摘`、複数ロール併記、コードブロック・ドット始まりパス・XML コメント/CDATA/`->`・`handover.md` コメント除外等）を追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 境界条件・複数 XML・全バグ再発を確実に Red で捕捉するため。
+- **対応コミット**: Group 3 Cycle 2 修正にて反映
+
+---
+
+### 4. 判定（Group 3 Cycle 1）
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー（テスト補強および実装修正・再同期後に Cycle 2 差分再レビューを実施）
+
+---
+
+## Group 3 Apply 差分再レビュー Cycle 2: Task 3.3 (`qa-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 3.3 Group 3 Cycle 2 差分再レビュー（`qa-reviewer`）
+- **レビュアー**: qa (`qa-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`, `openspec/templates/checklist_apply_test.md`
+- **対象成果物**: `openspec-kit/scripts/verify-gate.ps1`, `openspec-kit/scripts/verify-gate.sh`, `openspec/scripts/verify-gate.{ps1,sh}`, `tests/openspec-kit.{verify-gate,sh}.Tests.ps1`
+
+---
+
+### 1. 挑戦的設問への回答（Cycle 2 差分検証）
+
+- **QA Reviewer（Cycle 2）**: Cycle 1 の QA 指摘 1〜6 のすべてが修正・補強されたことを確認。破壊テスト 24 ケース（AST 0 件、PS1/SH 同期一致、ドット始まりパス、XML コメント/CDATA/属性内不等号/UTF-16LE BOM、コードブロック・バッククォート・複数ロール・末尾補足見出し・散文 `[HOLD-77]` 除外、`handover.md` コメント除外、`+1s`/`+2s` 境界、Worktree、ステージ済み `git mv`）すべて期待通り Pass し、`tests/openspec-kit.{verify-gate,sh}.Tests.ps1` の補強品質も合格と判定。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/scripts/verify-gate.ps1`（`Remove-CommentsAndCodeFences`, `Resolve-EvidenceDirectory`, `Get-NormalizedRoles`, `ConvertFrom-ReviewsMarkdown`, Gate 3 DOM XML・鮮度・Git 検査）
+- **破壊テストコード名**: 一時スクラッチ `adv_qa_cycle2.ps1`（24 ケース、実行後削除済み・ワークツリー無変更）
+- **実行コマンド**: `pwsh -NoProfile -File '<scratch>/adv_qa_cycle2.ps1'`
+- **実行判定**: 堅牢性確認（Green / 落とせず：24/24 PASS、バグ検出 0 件）
+- **実行ログ要約**:
+
+```text
+TOTAL=24, PASS=24, BUG_DETECTED=0
+(AstParse, SyncCheck_ps1_sh, C1_1a..6g, N1_XmlUtf16LeBom, N2_AnonLgtmFalse, N3_ProseHold77, N4_EvidenceDir, N5_Worktree/+1s/+2s/git mv)
+```
+
+---
+
+### 3. 指摘事項（`qa-reviewer` Group 3 Cycle 2）
+
+なし（理由: Cycle 1 の QA 指摘 1〜6 がすべて適切に修正・テスト補強・再同期され、破壊テスト 24/24 PASS を確認済み）
+
+---
+
+### 4. 判定（`qa-reviewer` Group 3 Cycle 2）
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: `pg-reviewer` の解消後に Gate 2 検証へ進む
+
+---
+
+## Group 3 Apply 差分再レビュー Cycle 2: Task 3.3 (`pg-reviewer`)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 3.3 Group 3 Cycle 2 差分再レビュー（`pg-reviewer`）
+- **レビュアー**: pg (`pg-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`
+- **対象成果物**: `openspec-kit/scripts/verify-gate.ps1`, `openspec-kit/scripts/verify-gate.sh`, `openspec/scripts/verify-gate.{ps1,sh}`
+
+---
+
+### 1. 挑戦的設問への回答（Cycle 2 差分検証）
+
+- **PG Reviewer（Cycle 2）**: Cycle 1 の指摘 1〜5 自体は PS1/SH ともに解消を確認した上で、Cycle 2 で新規導入された `verify-gate.sh` の `make_tmp_file`（`34-39` 行目）がコマンド置換 `$(make_tmp_file)` によりサブシェルで実行され、親シェルの `TMP_FILES` 配列が空のまま `/tmp/tmp.*` がリークするバグ（Major）と、`verify-gate.sh:382` の `・` ブラケット残存（Minor）を検出。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: 対象外（`qa-reviewer` 担当）
+- **破壊テストコード名**: 対象外
+- **実行コマンド**: 対象外
+- **実行判定**: 対象外
+- **実行ログ要約**:
+
+```text
+対象外（§1 Adversarial QA は qa-reviewer が実施）
+```
+
+---
+
+### 3. 指摘事項（`pg-reviewer` Group 3 Cycle 2）
+
+#### 指摘1（PG 指摘 1）
+
+- **内容**: `verify-gate.sh` の `$(make_tmp_file)` コマンド置換によりサブシェル内で `TMP_FILES+=("$f")` が評価され、親シェルの `TMP_FILES` が空のままとなり `/tmp/tmp.*` がリークする。親シェルで `TMP_DIR="$(mktemp -d)"` を確保して `trap '[[ -n "${TMP_DIR:-}" ]] && rm -rf "$TMP_DIR"' EXIT INT TERM` で一括削除（または親シェル直接変数代入）へ修正し、`openspec/scripts/verify-gate.sh` へ再同期する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: `trap` による一時ファイル後始末の無機能化と `/tmp` リークを解消し、併せてボイラープレートも削減するため。
+- **対応コミット**: Group 3 Cycle 3 修正にて反映
+
+#### 指摘2（PG 指摘 2）
+
+- **内容**: `verify-gate.sh:382` `extract_roles` フォールバックの `sub(/[[:space:](\/,&・+].*$/, "", cleaned)` からマルチバイト文字 `・` をブラケット外へ移動し、`sub(/([[:space:]]|\(|\/|,|&|・|\+).*$/, "", cleaned)` へ修正して再同期する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: `LC_ALL=C` / バイト単位処理時の文字クラス誤マッチを防ぐため。
+- **対応コミット**: Group 3 Cycle 3 修正にて反映
+
+---
+
+### 4. 判定（`pg-reviewer` Group 3 Cycle 2）
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: `verify-gate.sh` 2 点修正・再同期後に `pg-reviewer` の Cycle 3 差分再レビューを実施
+
+---
+
+## Group 3 Apply 差分再レビュー Cycle 3: Task 3.3 (`pg-reviewer` Cycle 3 / `qa-reviewer` Cycle 2 済)
+
+- **日時**: 2026-12-01
+- **フェーズ**: apply
+- **タスク**: 3.3 Group 3 Cycle 3 最終確認
+- **レビュアー**: pg (`pg-reviewer`)
+- **使用プロトコル**: `openspec/templates/checklist_apply_impl.md`（§2, §3）
+- **対象成果物**: `openspec-kit/scripts/verify-gate.sh`, `openspec/scripts/verify-gate.sh`
+
+---
+
+### 1. 挑戦的設問への回答（Cycle 3 差分検証）
+
+- **PG Reviewer（Cycle 3）**: `TMP_FILES` / `make_tmp_file` を廃止して親シェル変数 `TMP_DIR`・`ensure_tmp_dir`＋`trap` 一括 `rm -rf` へ置き換えたことによる一時ファイルリーク完全解消、および `extract_roles` フォールバック（L376）の `・` ブラケット外出し、`openspec/scripts/verify-gate.sh` との完全同期を確認（`LGTM: true`）。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: `openspec-kit/scripts/verify-gate.ps1` / `verify-gate.sh`
+- **破壊テストコード名**: Cycle 2 `adv_qa_gate`（PS1 24/24 PASS）＋ 実 Git 環境 `--gate archive` 一時ディレクトリ残存 0 件実測
+- **実行コマンド**: `pwsh -NoProfile -Command "Invoke-Pester ./tests/openspec-kit.verify-gate.Tests.ps1, ./tests/openspec-kit.sh.Tests.ps1"`
+- **実行判定**: 堅牢性確認（Green / 落とせず：101/101 PASS）
+- **実行ログ要約**:
+
+```text
+Pester (verify-gate + sh): 101 Passed, 0 Failed, 0 Skipped
+TMPDIR leak check (--gate archive): 0 remaining temp dirs
+```
+
+---
+
+### 3. 指摘事項
+
+なし（理由: `pg-reviewer`・`qa-reviewer` 双方の全指摘が修正・再同期され、Pester 101/101 Pass を確認済み）
+
+---
+
+### 4. 判定（Group 3 最終）
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過後に Group 3 コミット → Group 4（最終整形・再同期・DoD 一括実行・Apply 完了時 Verify）へ進行
