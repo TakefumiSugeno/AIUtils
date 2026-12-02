@@ -871,7 +871,7 @@ SUMMARY: total=4, passed=4, failed=0
 ### 1. 挑戦的設問への回答（要約）
 
 - **PG Reviewer（§2, §3）**: ① `- **レビュアー**:` の複数ロール併記（`pg / qa` 等）で後続ロールが取りこぼされる Critical バグ、② 保留タグの全文無差別抽出による散文誤 FAIL・`### 4. 判定` 見出し跨ぎ・SH マルチバイトブラケット誤マッチの Critical バグ、③ `git ls-files` 失敗時のエラー握りつぶし（偽 PASS フォールバック）および SH 版 `.git` Worktree 非対応、④ XML クォート内 `>`・コメント/CDATA・別属性 `failures='1'` 誤爆と UTF-16 非対応、⑤ 鮮度ループ・除外判定・保留検査・XML パースの重複削減リファクタ（約 25〜30% 削減）と `*.sh` / 大文字 `.MD` 整合を指摘。
-- **QA Reviewer（§1 Adversarial QA & テスト §1〜§4）**: `verify-gate.ps1` に対する 28 項目の破壊テストで 9 件のバグ（コードブロック内 ```` ``` ```` 誤爆、`.TrimStart('./')` による `.github/...` ドット始まりパス欠落、XML コメント/CDATA/属性値内文字列誤爆、`handover.md` HTML コメント内 `[HOLD-01]` 誤認、`### 4. 判定` 跨ぎ・末尾補足見出し誤ブロック化・バッククォート/語尾漏れ）を実測検出し、SH 版のプロセス置換エラー握りつぶし・`..` 中間パス破綻も確認。テスト側では 1 秒許容境界（`+1s`/`+2s`）・複数 XML 最古採用・非 Git 除外・甘いアサーション・`--evidence-dir` テスト欠落を指摘。
+- **QA Reviewer（§1 Adversarial QA & テスト §1〜§4）**: `verify-gate.ps1` に対する 28 項目の破壊テストで 9 件のバグ（コードブロック内 ` ``` ` 誤爆、`.TrimStart('./')` による `.github/...` ドット始まりパス欠落、XML コメント/CDATA/属性値内文字列誤爆、`handover.md` HTML コメント内 `[HOLD-01]` 誤認、`### 4. 判定` 跨ぎ・末尾補足見出し誤ブロック化・バッククォート/語尾漏れ）を実測検出し、SH 版のプロセス置換エラー握りつぶし・`..` 中間パス破綻も確認。テスト側では 1 秒許容境界（`+1s`/`+2s`）・複数 XML 最古採用・非 Git 除外・甘いアサーション・`--evidence-dir` テスト欠落を指摘。
 
 ---
 
@@ -897,7 +897,7 @@ SUMMARY: total=4, passed=4, failed=0
 
 #### 指摘1（PG 指摘 1 / QA 指摘 2 一部）
 
-- **内容**: `- **レビュアー**:` 複数ロール併記（例: `pg (pg-reviewer) / qa (qa-reviewer)`）で全ロールを個別に最新 `LGTM` 追跡するよう修正し、匿名 `LGTM: false` ブロック素通り・`- **フェーズ**:` のバッククォート除去漏れ・SH 版全角文字後続時の境界不整合・コードブロック ```` ``` ```` 除外・末尾補足見出しダミーブロック生成を修正する。
+- **内容**: `- **レビュアー**:` 複数ロール併記（例: `pg (pg-reviewer) / qa (qa-reviewer)`）で全ロールを個別に最新 `LGTM` 追跡するよう修正し、匿名 `LGTM: false` ブロック素通り・`- **フェーズ**:` のバッククォート除去漏れ・SH 版全角文字後続時の境界不整合・コードブロック ` ``` ` 除外・末尾補足見出しダミーブロック生成を修正する。
 - **重要度**: Critical
 - **対応方針**: 採用
 - **理由**: 本変更自身の `reviews.md` でも複数ロール併記・バッククォート・コードブロックが使われており、Gate 2/3 の正確な判定に必須なため。
@@ -1109,3 +1109,138 @@ TMPDIR leak check (--gate archive): 0 remaining temp dirs
 - **保留指摘（申し送り）**: なし
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 通過後に Group 3 コミット → Group 4（最終整形・再同期・DoD 一括実行・Apply 完了時 Verify）へ進行
+
+---
+
+## Apply 完了時 Verify Cycle 1: Task 4.2 (`se-reviewer`)
+
+- **日時**: 2026-12-02
+- **フェーズ**: apply-verify
+- **タスク**: Task 4.2 Apply 完了時 Verify（変更全体の Completeness / Correctness / Coherence・メイン仕様 SSoT 整合・ロールバック安全性検証）
+- **レビュアー**: se (se-reviewer)
+- **使用プロトコル**: .agents/skills/sdd-apply/references/verify-fallback.md
+- **対象成果物**: `openspec/changes/optimize-sdd-token-efficiency/**`, `openspec/specs/**`, `openspec-kit/**`, `tests/**`, `AGENTS.md`, `openspec/**`, `.{agents,claude,github,opencode,hermes}/skills/**`, `.claude/agents/**`, `test-results/{pester-results.xml,coverage.xml}`
+
+---
+
+### 1. 挑戦的設問への回答（要約）
+
+- **Completeness**: 3 デルタ仕様の全要件および廃止ファイル削除（`run_archive_review.py` / `checklist_archive.md`）の完了を確認した一方、`tasks.md` の Task `3.1`〜`4.1` が `- [ ]` のまま未更新である点（Critical）と、`pr_body.md:22` の旧コメント残存（Suggestion）を検出した。
+- **Correctness**: `test_plan.md` 全ケース ID の実装、Pester 219/219 Pass、および `install.ps1`（Line 98.18% / Instruction 97.77%）・`verify-gate.ps1`（Line 89.82% / Instruction 88.74%）・合計 Instruction 92.34% を確認した一方、サブエージェントの読み取り専用環境制約により Git 差分・Gate 2・静的解析・Prettier・C1/Bash/Python カバレッジが直接未実行（`Not verified`）であることを指摘した。
+- **Coherence & SSoT / ロールバック**: Decision 1〜4 への一貫性、メイン仕様 3 ファイルとの矛盾なし、および `git revert`＋`install.ps1` 再同期によるロールバック安全性を確認した。
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: 対象外（Apply 完了時 Verify のため Group 1〜3 破壊テストと Pester 219/219 結果を検証）
+- **破壊テストコード名**: 対象外
+- **実行コマンド**: 対象外
+- **実行判定**: 対象外
+- **実行ログ要約**:
+
+```text
+対象外（Apply 完了時 Verify のため、実装・テストは既存 Pester 結果および Group 1〜3 破壊テストログを検証）
+```
+
+---
+
+### 3. 指摘事項（Apply Verify Cycle 1）
+
+#### 指摘1
+
+- **内容**: `tasks.md` の Task `3.1`〜`4.1` が `- [ ]` のまま未更新であるため、完了済み状態 `- [x]` に是正する（Task `4.2` は本 Verify 完了後に更新）。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: `tasks.md` のチェック更新漏れを解消し Completeness 基準を満たすため。
+- **対応コミット**: Apply Verify Cycle 2 前に反映
+
+#### 指摘2
+
+- **内容**: サブエージェント環境が読み取り専用のため未確認となった最新 `git status --porcelain`・`git diff --stat main...HEAD`・`verify-gate.ps1 -Gate apply`・`verify-gate.sh --gate apply`・`Invoke-ScriptAnalyzer`・Prettier の実行証跡を親エージェントから提示する（またツール仕様上 XML に出ない C1/Bash/Python カバレッジ等、外部環境制約による `Not verified` は `[HOLD-01]` として明記し UAT 判断を仰ぐ）。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: Verify の客観証跡を補完し、ツール制約範囲のみを適切に `[HOLD-01]` として申し送るため。
+- **対応コミット**: Apply Verify Cycle 2 にて証跡補完
+
+#### 指摘3
+
+- **内容**: `openspec-kit/templates/pr_body.md:22` および `openspec/templates/pr_body.md:22` の旧文言コメント `<!-- reviews.md の Archive 総括レビューから転記 -->` を整理する。
+- **重要度**: Suggestion
+- **対応方針**: 採用
+- **理由**: 廃止済みレビュー工程への誤参照を防ぐため（即時に修正・再同期する）。
+- **対応コミット**: Apply Verify Cycle 2 前に反映
+
+---
+
+### 4. 判定（Apply Verify Cycle 1）
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 是正・証跡取得後に `se-reviewer` による Apply Verify Cycle 2 を実施
+
+---
+
+## Apply 完了時 Verify Cycle 2: Task 4.2 (`se-reviewer`)
+
+- **日時**: 2026-12-02
+- **フェーズ**: apply-verify
+- **タスク**: Task 4.2 Apply 完了時 Verify Cycle 2（Cycle 1 指摘 1〜3 是正確認・証跡補完後再検証）
+- **レビュアー**: se (se-reviewer)
+- **使用プロトコル**: .agents/skills/sdd-apply/references/verify-fallback.md
+- **対象成果物**: `openspec/changes/optimize-sdd-token-efficiency/{tasks.md,reviews.md}`, `openspec-kit/templates/pr_body.md`, `openspec/templates/pr_body.md`, `tests/openspec-kit.verify-gate.Tests.ps1`, `test-results/{pester-results.xml,coverage.xml}`
+
+---
+
+### 1. 挑戦的設問への回答（是正確認・証跡検証）
+
+#### 設問1: Completeness / Correctness / Coherence / SSoT 整合の最終確認
+
+- **確認内容・回答**: ① `tasks.md` Task `3.1`〜`4.1` の `[x]` 更新、および `pr_body.md` L22・L30 の旧文言是正・再同期を確認（Completeness 解消）。② 親環境実行の Prettier 全件一致・PowerShell AST 0 エラー・`bash -n` exit 0・Pester 219/219 Pass・カバレッジ全体 Line 92.92% / Instruction 92.34%（`install.ps1` Line 98.18% / `verify-gate.ps1` Line 89.82%）・Gate 2（PS1/SH）全他項目 `[PASS]` を確認。③ メイン仕様 `openspec/specs/` との SSoT 整合および `git revert`＋`install.ps1` 再同期によるロールバック安全性を確認。なお、外部環境制約である `PSScriptAnalyzer` 未導入とツール仕様上の C1/Bash/Python カバレッジ数値非出力は `[HOLD-01]`・`[HOLD-02]` として明記し UAT 判断を仰ぐ。
+- **確認根拠**: `openspec/changes/optimize-sdd-token-efficiency/tasks.md:5-25`, `openspec/templates/pr_body.md:20-31`, `test-results/pester-results.xml:2`, `test-results/coverage.xml:82-84,495-497,1071-1073`
+
+---
+
+### 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: 対象外（Apply 完了時 Verify Cycle 2 のため、是正差分・補完証跡・Group 1〜3 破壊テストと Pester 219/219 結果を検証）
+- **破壊テストコード名**: 対象外
+- **実行コマンド**: 対象外
+- **実行判定**: 対象外
+- **実行ログ要約**:
+
+```text
+対象外（Apply 完了時 Verify Cycle 2 のため、是正差分と補完証跡を検証）
+```
+
+---
+
+### 3. 指摘事項（Apply Verify Cycle 2）
+
+#### 指摘1: [HOLD-01] `PSScriptAnalyzer` 未導入環境による PowerShell 静的解析の未実施 (`Not verified`)
+
+- **内容**: 実行環境に `PSScriptAnalyzer` モジュールがインストールされていないため（`Get-Module -ListAvailable PSScriptAnalyzer` → `False`）、`Invoke-ScriptAnalyzer -Path ./openspec-kit` による静的解析ルール検査が実施できていない（`Not verified`）。AST `Parser::ParseFile` による構文エラー 0 件および Pester 219/219 Pass は確認済み。
+- **重要度**: Minor
+- **対応方針**: 保留
+- **理由**: 外部環境制約により本環境では検証不能であり、他に阻止事項（`CRITICAL`・`WARNING`）が存在しないため、制約理由と範囲外箇所を `[HOLD-01]` として明記した条件付き `LGTM: true` とし、UAT でユーザー判断を仰ぐ（Archive 時に `handover.md` へ転記）。
+- **対応コミット**: 保留（UAT 判断・`handover.md` 申し送り対象）
+
+#### 指摘2: [HOLD-02] ツール仕様制約による C1 分岐数値および Bash/Python カバレッジ数値の未計測 (`Not verified`)
+
+- **内容**: Pester 5 の JaCoCo 形式 `coverage.xml` は仕様上 `BRANCH` カウンタが `0/0` となり PowerShell C1（Branch）数値が出力されず、`install.sh`・`verify-gate.sh`・`run_propose_review.py` についてもカバレッジ数値出力ツールが存在しない（`Not verified`）。対象デシジョンテーブル `DT-01`〜`DT-11`・境界値・PS1/SH パリティテスト全 219 件 Pass および Group 1〜3 破壊テストで代替検証済み。
+- **重要度**: Minor
+- **対応方針**: 保留
+- **理由**: テストフレームワークおよび言語ツールチェーン上の外部制約であり、他に阻止事項が存在しないため、`[HOLD-02]` として明記した条件付き `LGTM: true` とし、UAT でユーザー判断を仰ぐ（Archive 時に `handover.md` へ転記）。
+- **対応コミット**: 保留（UAT 判断・`handover.md` 申し送り対象）
+
+---
+
+### 4. 判定（Apply Verify Cycle 2）
+
+- **LGTM**: true
+- **条件付きLGTM**: 外部環境制約による未検証箇所 `[HOLD-01]`・`[HOLD-02]` について UAT でユーザー承認を得ること（不承認時は差し戻す）。`reviews.md` 記録後に未コミット変更をコミットし、Gate 2 `PASSED` と Task `4.2` `[x]` 更新を完了すること。
+- **保留指摘（申し送り）**: [HOLD-01], [HOLD-02]
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・最終コミット後に UAT へ提示

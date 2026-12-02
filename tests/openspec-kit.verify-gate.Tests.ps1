@@ -20,13 +20,22 @@ BeforeAll {
         [string]$EvidenceDir = '',
         [switch]$WithGitCheck
     ) {
-        $argsList = @('-NoProfile', '-File', $script:GateScript, '-Gate', $Gate, '-TargetPath', $Root)
-        if (-not $WithGitCheck) { $argsList += '-SkipGitCheck' }
-        if ($ChangeName) { $argsList += @('-ChangeName', $ChangeName) }
-        if ($Level) { $argsList += @('-Level', $Level) }
-        if ($EvidenceDir) { $argsList += @('-EvidenceDir', $EvidenceDir) }
-        $output = & pwsh @argsList 2>&1
-        return @{ ExitCode = $LASTEXITCODE; Output = ($output -join "`n") }
+        $gateParams = @{ Gate = $Gate; TargetPath = $Root }
+        if (-not $WithGitCheck) { $gateParams['SkipGitCheck'] = $true }
+        if ($ChangeName) { $gateParams['ChangeName'] = $ChangeName }
+        if ($Level) { $gateParams['Level'] = $Level }
+        if ($EvidenceDir) { $gateParams['EvidenceDir'] = $EvidenceDir }
+        $exitCode = 0
+        $output = @()
+        try {
+            $output = & $script:GateScript @gateParams *>&1
+            $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        }
+        catch {
+            $output = @("$_")
+            $exitCode = 1
+        }
+        return @{ ExitCode = $exitCode; Output = (($output | ForEach-Object { "$_" }) -join "`n") }
     }
 
     function Set-ValidProposeFiles([string]$ChangeDir) {
