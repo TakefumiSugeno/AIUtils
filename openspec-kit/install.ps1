@@ -44,6 +44,7 @@
 .EXAMPLE
     ./install.ps1 -TargetPath D:\repos\MyApp -BaseBranch main -EvidenceDir test-results/ -AgentTargets all -Force -SkipConfig
 #>
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI UI の色付き進捗・導入サマリ出力用（PowerShell 7 前提）')]
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true)]
@@ -100,7 +101,7 @@ function Format-LfTrailingNewline([string]$Text) {
     return (ConvertTo-Lf $Text).TrimEnd("`n") + "`n"
 }
 
-function Assert-NoControlLineBreaks([string]$Name, [string]$Value) {
+function Assert-NoControlLineBreak([string]$Name, [string]$Value) {
     if ($Value -match "[\r\n\0]") {
         throw "Invalid -${Name}: 改行（CR/LF）または NUL 文字を含めることはできません。"
     }
@@ -128,7 +129,7 @@ function Assert-PathNotContainer([string]$PathToCheck) {
     }
 }
 
-function Assert-DirectoryTreeDestinations([string]$SrcDir, [string]$DstDir, [switch]$Recurse) {
+function Assert-DirectoryTreeDestination([string]$SrcDir, [string]$DstDir, [switch]$Recurse) {
     Assert-PathNotLeaf $DstDir
     if (-not (Test-Path -LiteralPath $SrcDir -PathType Container)) {
         return
@@ -226,7 +227,19 @@ function Resolve-AgentTargetList([string]$RawTargets, [string]$ProjectRoot) {
 $script:TotalSkillsDeployed = 0
 $script:TotalSkillsSkipped = 0
 
-function Copy-KitDirectory([string]$SrcDir, [string]$DstDir, [string]$Label, [switch]$Ps1WithBom, [switch]$Recurse, [switch]$TrackSkillSkip) {
+function Copy-KitDirectory {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SrcDir,
+        [Parameter(Mandatory = $true)]
+        [string]$DstDir,
+        [Parameter(Mandatory = $true)]
+        [string]$Label,
+        [switch]$Ps1WithBom,
+        [switch]$Recurse,
+        [switch]$TrackSkillSkip
+    )
     if (-not (Test-Path -LiteralPath $SrcDir -PathType Container)) {
         return
     }
@@ -263,9 +276,9 @@ function Copy-KitDirectory([string]$SrcDir, [string]$DstDir, [string]$Label, [sw
 }
 
 # --- 0. 前提・事前バリデーション（書き込み前にすべて検証） --------------------
-Assert-NoControlLineBreaks 'BaseBranch' $BaseBranch
-Assert-NoControlLineBreaks 'EvidenceDir' $EvidenceDir
-Assert-NoControlLineBreaks 'AgentTargets' $AgentTargets
+Assert-NoControlLineBreak 'BaseBranch' $BaseBranch
+Assert-NoControlLineBreak 'EvidenceDir' $EvidenceDir
+Assert-NoControlLineBreak 'AgentTargets' $AgentTargets
 
 $kitRoot = $PSScriptRoot
 if (-not (Test-Path -LiteralPath $TargetPath -PathType Container)) {
@@ -283,22 +296,22 @@ $resolvedTargets = $targetResolution.Targets
 $isZeroStateAuto = $targetResolution.IsZeroStateAuto
 
 # 展開先パス種別衝突（ディレクトリ位置の通常ファイル／ファイル位置のディレクトリ）を事前検証
-Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'templates') (Join-Path $openspecDir 'templates')
-Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'agents') (Join-Path $openspecDir 'agents')
-Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'scripts') (Join-Path $openspecDir 'scripts')
+Assert-DirectoryTreeDestination (Join-Path $kitRoot 'templates') (Join-Path $openspecDir 'templates')
+Assert-DirectoryTreeDestination (Join-Path $kitRoot 'agents') (Join-Path $openspecDir 'agents')
+Assert-DirectoryTreeDestination (Join-Path $kitRoot 'scripts') (Join-Path $openspecDir 'scripts')
 
 $claudeRoot = Join-Path $target '.claude'
 $deployClaudeAgents = ($resolvedTargets -contains 'claude') -or (Test-Path -LiteralPath $claudeRoot)
 if ($deployClaudeAgents) {
     Assert-PathNotLeaf $claudeRoot
-    Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'agents') (Join-Path $claudeRoot 'agents')
+    Assert-DirectoryTreeDestination (Join-Path $kitRoot 'agents') (Join-Path $claudeRoot 'agents')
 }
 
 foreach ($agentName in $resolvedTargets) {
     $agentRootRel = $AgentRootMap[$agentName]
     $agentRootFull = Join-Path $target $agentRootRel
     Assert-PathNotLeaf $agentRootFull
-    Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'skills') (Join-Path $agentRootFull 'skills') -Recurse
+    Assert-DirectoryTreeDestination (Join-Path $kitRoot 'skills') (Join-Path $agentRootFull 'skills') -Recurse
 }
 
 $configDst = Join-Path $openspecDir 'config.yaml'
@@ -345,16 +358,16 @@ Write-Host "  EvidenceDir  : $EvidenceDir"
 Write-Host "  AgentTargets : $($resolvedTargets -join ', ') (指定: $AgentTargets)"
 
 # --- 1. テンプレート ----------------------------------------------------------
-Copy-KitDirectory (Join-Path $kitRoot 'templates') (Join-Path $openspecDir 'templates') 'templates'
+Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'templates') -DstDir (Join-Path $openspecDir 'templates') -Label 'templates'
 
 # --- 2. サブエージェント定義 --------------------------------------------------
-Copy-KitDirectory (Join-Path $kitRoot 'agents') (Join-Path $openspecDir 'agents') 'agents'
+Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'agents') -DstDir (Join-Path $openspecDir 'agents') -Label 'agents'
 if ($deployClaudeAgents) {
-    Copy-KitDirectory (Join-Path $kitRoot 'agents') (Join-Path $claudeRoot 'agents') '.claude/agents'
+    Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'agents') -DstDir (Join-Path $claudeRoot 'agents') -Label '.claude/agents'
 }
 
 # --- 3. フェーズゲート検証スクリプト ------------------------------------------
-Copy-KitDirectory (Join-Path $kitRoot 'scripts') (Join-Path $openspecDir 'scripts') 'scripts' -Ps1WithBom
+Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'scripts') -DstDir (Join-Path $openspecDir 'scripts') -Label 'scripts' -Ps1WithBom
 
 # --- 4. SDD スキル多面展開 ----------------------------------------------------
 $deployedSkillPaths = New-Object System.Collections.Generic.List[string]
@@ -362,7 +375,7 @@ foreach ($agentName in $resolvedTargets) {
     $agentRootRel = $AgentRootMap[$agentName]
     $skillsRel = "$agentRootRel/skills"
     $skillsDst = Join-Path (Join-Path $target $agentRootRel) 'skills'
-    Copy-KitDirectory (Join-Path $kitRoot 'skills') $skillsDst $skillsRel -Recurse -TrackSkillSkip
+    Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'skills') -DstDir $skillsDst -Label $skillsRel -Recurse -TrackSkillSkip
     $deployedSkillPaths.Add($skillsRel)
 }
 
@@ -392,9 +405,80 @@ if ($resolvedTargets -contains 'antigravity') {
     }
 }
 
+function ConvertTo-TargetRelativePath([string]$FullPath, [string]$RootPath) {
+    return $FullPath.Substring($RootPath.Length).TrimStart('\', '/').Replace('\', '/')
+}
+
+function Remove-LegacyItem {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory = $true)][string]$ItemPath,
+        [Parameter(Mandatory = $true)][string]$TargetRoot,
+        [Parameter(Mandatory = $true)][string]$ActionMessage,
+        [Parameter(Mandatory = $true)][string]$LogSuffix,
+        [Parameter(Mandatory = $true)][string]$ManualDeleteCommand
+    )
+    if ($PSCmdlet.ShouldProcess($ItemPath, $ActionMessage)) {
+        try {
+            Remove-Item -LiteralPath $ItemPath -Force -ErrorAction Stop
+            $relPath = ConvertTo-TargetRelativePath $ItemPath $TargetRoot
+            Write-Host "  [del]  $relPath$LogSuffix" -ForegroundColor Yellow
+        }
+        catch {
+            throw "廃止対象 '$ItemPath' を削除できませんでした: $($_.Exception.Message)`n手動で削除（例: $ManualDeleteCommand）してから再実行してください。"
+        }
+    }
+}
+
+# --- 5b. 廃止ファイル・空ディレクトリのクリーンアップ -------------------------
+$legacyFiles = New-Object System.Collections.Generic.List[string]
+$legacyScriptsDirs = New-Object System.Collections.Generic.List[string]
+
+foreach ($agentName in $resolvedTargets) {
+    $agentRootRel = $AgentRootMap[$agentName]
+    $scriptsDir = Join-Path $target "$agentRootRel/skills/sdd-archive/scripts"
+    $legacyScript = Join-Path $scriptsDir 'run_archive_review.py'
+    if (Test-Path -LiteralPath $legacyScript -PathType Leaf) {
+        $legacyFiles.Add($legacyScript)
+    }
+    if (Test-Path -LiteralPath $scriptsDir -PathType Container) {
+        $legacyScriptsDirs.Add($scriptsDir)
+    }
+}
+
+$legacyChecklist = Join-Path $openspecDir 'templates/checklist_archive.md'
+if (Test-Path -LiteralPath $legacyChecklist -PathType Leaf) {
+    $legacyFiles.Add($legacyChecklist)
+}
+
+if ($legacyFiles.Count -gt 0 -and -not $Force) {
+    $legacyRelList = foreach ($lf in $legacyFiles) { ConvertTo-TargetRelativePath $lf $target }
+    Write-Host "  [warn] 廃止された旧ファイル（$($legacyRelList -join ', ')）が残存しています。削除するには -Force（--force）を付けて再実行してください。" -ForegroundColor Yellow
+}
+elseif ($Force) {
+    foreach ($lf in $legacyFiles) {
+        Remove-LegacyItem -ItemPath $lf -TargetRoot $target -ActionMessage '廃止ファイルを削除' -LogSuffix '（廃止ファイル）' -ManualDeleteCommand "Remove-Item -LiteralPath '$lf' -Force"
+    }
+    foreach ($sd in $legacyScriptsDirs) {
+        if (Test-Path -LiteralPath $sd -PathType Container) {
+            try {
+                $children = @(Get-ChildItem -LiteralPath $sd -Force -ErrorAction Stop)
+            }
+            catch {
+                throw "廃止ディレクトリ '$sd' の内容を確認できませんでした: $($_.Exception.Message)`n手動で確認・削除（例: Remove-Item -LiteralPath '$sd' -Recurse -Force）してから再実行してください。"
+            }
+            if ($children.Count -eq 0) {
+                Remove-LegacyItem -ItemPath $sd -TargetRoot $target -ActionMessage '空の廃止ディレクトリを削除' -LogSuffix '/（空ディレクトリ）' -ManualDeleteCommand "Remove-Item -LiteralPath '$sd' -Recurse -Force"
+            }
+        }
+    }
+}
+
 # --- 6. config.yaml -----------------------------------------------------------
+$configPreserved = $false
 if ($SkipConfig) {
     Write-Host "  [skip] openspec/config.yaml（-SkipConfig）" -ForegroundColor DarkYellow
+    $configPreserved = $true
 }
 else {
     $configSrc = Join-Path $kitRoot 'config.yaml'
@@ -406,6 +490,7 @@ else {
             Write-Text $sideBySide $configContent
             Write-Host "  [warn] openspec/config.yaml は既存のため openspec/config.kit.yaml に出力しました。手動でマージ後、config.kit.yaml を削除してください（上書きは -OverwriteConfig）" -ForegroundColor Yellow
         }
+        $configPreserved = $true
     }
     else {
         if (Test-Path -LiteralPath $configDst) {
@@ -420,6 +505,12 @@ else {
             Write-Text $configDst $configContent
             Write-Host "  [ok]   openspec/config.yaml（context の技術スタック等の TODO を記入してください）" -ForegroundColor Green
         }
+    }
+}
+
+if ($configPreserved -and (Test-Path -LiteralPath $configDst -PathType Leaf)) {
+    if ((Read-Text $configDst) -match 'checklist_archive\.md') {
+        Write-Host "  [warn] 既存の openspec/config.yaml に廃止された checklist_archive.md への参照が残っています。config.yaml の設定を更新してください。" -ForegroundColor Yellow
     }
 }
 
@@ -535,6 +626,18 @@ if ($isZeroStateAuto) {
 
 if ($migratedBackups.Count -gt 0) {
     Write-Host "  [info] 旧 .agents/workflows/sdd-*.md を .bak（$($migratedBackups -join ', ')）へ退避しました。カスタム記述がある場合は内容を確認し、不要であれば .bak ファイルを削除してください。" -ForegroundColor Yellow
+}
+
+$hasOfficialVerifySkill = $false
+foreach ($agentRootRel in $AgentRootMap.Values) {
+    $officialVerifyPath = Join-Path $target "$agentRootRel/skills/openspec-verify-change/SKILL.md"
+    if (Test-Path -LiteralPath $officialVerifyPath -PathType Leaf) {
+        $hasOfficialVerifySkill = $true
+        break
+    }
+}
+if (-not $hasOfficialVerifySkill) {
+    Write-Host "  [info] 公式 openspec-verify-change スキルが存在しない環境では、Apply 完了時 Verify は同梱の sdd-apply/references/verify-fallback.md で代替動作します（有効化する場合は 'openspec config profile' を使用してください）。" -ForegroundColor Cyan
 }
 
 Write-Host "完了。'openspec instructions proposal --change <name> --json' 等で context / rules が反映されることを確認してください。" -ForegroundColor Cyan

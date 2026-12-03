@@ -1,6 +1,7 @@
 # antigravity-model-orchestration Specification
 
 ## Purpose
+
 Antigravity CLI における Gemini 4 世代のモデル差異（Gemini 4 Neon / Gemini 4 Hydrogen / Orchestrator (Neon)、および Gemini 3.8 Flash 非推奨）とツール権限分離（`EnableWriteTools`）を活かした 6 ロール定義およびフェーズ別オーケストレーション手順を提供する。
 
 ## Requirements
@@ -26,7 +27,7 @@ Antigravity CLI における Gemini 4 世代のモデル差異（Gemini 4 Neon /
 
 ### Requirement: フェーズ別の Antigravity オーケストレーション手順とスクリプトの提供
 
-`sdd-propose`, `sdd-apply`, `sdd-archive` の各スキルは、Antigravity CLI 実行時に参照する専用ガイド（`references/antigravity-orchestration.md`）および `run_workflow` 用スクリプト（`scripts/run_propose_review.py`, `scripts/run_archive_review.py`）を備え、権限分離・モデル指定・並列実行・障害回復・単一ライター原則を規定しなければならない（SHALL）。
+`sdd-propose`, `sdd-apply`, `sdd-archive` の各スキルは、Antigravity CLI 実行時に参照する専用ガイド（`references/antigravity-orchestration.md`）および `sdd-propose` 用の `run_workflow` スクリプト（`scripts/run_propose_review.py`）を備え、権限分離・モデル指定・ロール別担当セクション割り当て・Cycle 2以降のロールフィルタ・機能グループ単位セッション区切り・Apply完了時 `se-reviewer` Verify起動・単一ライター原則を規定し、`sdd-archive` ではLLMサブエージェント起動および `run_archive_review.py` を廃止しなければならない（SHALL）。
 
 #### Scenario: define_subagent による物理的書き込み分離と単一ライター転記
 
@@ -35,8 +36,13 @@ Antigravity CLI における Gemini 4 世代のモデル差異（Gemini 4 Neon /
 
 #### Scenario: Propose・Archive 並列実行スクリプトと誤実行ガード
 
-- **WHEN** `sdd-propose` / `sdd-archive` の `run_workflow` 用スクリプトを `run_workflow` 経由または誤って直接 `python3` CLI で実行する
-- **THEN** `run_workflow` 実行時は `phase`・`agent(..., model="pro")`・`parallel` を用いて対象レビューを並列起動し、通常 `python3` で直接実行された場合は `NameError` でクラッシュせず「`run_workflow` ツール専用スクリプトである旨と代替手順」を標準エラーへ出力して終了コード 2 で安全停止しなければならない。
+- **WHEN** `sdd-propose` の `scripts/run_propose_review.py` を `run_workflow` 経由（初回全ロール、または `roles` 引数によるCycle 2+のNGロール指定）または直接 `python3` CLI で実行する
+- **THEN** `run_workflow` 実行時は指定された対象ロール（既定は `user-reviewer` と `se-reviewer`、`roles` 指定時はそのサブセット）に対して `checklist_propose.md` の実見出しと一致する各ロール担当セクションのみを検証するよう指示したプロンプトで `agent(..., model="pro")` を起動し、直接 `python3` で実行された場合は `NameError` でクラッシュせず代替手順を標準エラーへ出力して終了コード 2 で安全停止しなければならない。
+
+#### Scenario: Apply の機能グループ単位オーケストレーション・完了時 Verify・Archive サブエージェント廃止
+
+- **WHEN** `sdd-apply` および `sdd-archive` のオーケストレーション手順とスクリプト構成を検査する
+- **THEN** `sdd-apply` は機能グループ単位（グループ見出しがない場合は単一グループ）でのレビューと親セッション区切り、サブエージェントへの対象ケースID・該当セクション限定入力と要約返却、Cycle 2以降の `LGTM: false` ロール×差分限定再レビュー、および全グループ完了時の `se-reviewer`（`Model: "pro"`）1体による Verify 起動を規定し、`sdd-archive` には `scripts/run_archive_review.py` が存在せず LLM サブエージェントを起動しない手順となっていなければならない。
 
 #### Scenario: 並列失敗時のフォールバックおよび L3 swarm 連携
 

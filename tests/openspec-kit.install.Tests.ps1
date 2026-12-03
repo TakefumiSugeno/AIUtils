@@ -75,7 +75,7 @@ Describe 'install.ps1' {
             $script:InstallOutput = Invoke-Installer $script:Target @{ BaseBranch = 'trunk'; EvidenceDir = 'out/evidence/' }
         }
 
-        It '全テンプレート（主要8ファイル含む）を配置する' {
+        It '全テンプレート（主要7ファイル含む、廃止 checklist_archive.md 除く）を配置する' {
             $expected = Get-ChildItem $script:KitTemplates -File | ForEach-Object Name | Sort-Object
             $actual = Get-ChildItem (Join-Path $script:Target 'openspec/templates') -File | ForEach-Object Name | Sort-Object
             $actual | Should -Be $expected
@@ -85,13 +85,13 @@ Describe 'install.ps1' {
                 'checklist_propose.md',
                 'checklist_apply_impl.md',
                 'checklist_apply_test.md',
-                'checklist_archive.md',
                 'handover.md',
                 'pr_body.md'
             )
             foreach ($tplName in $requiredTemplates) {
                 $actual | Should -Contain $tplName -Because "必須テンプレート $tplName が配置される必要があります"
             }
+            $actual | Should -Not -Contain 'checklist_archive.md' -Because '廃止された checklist_archive.md は配置されてはなりません'
         }
 
         It '6ロールのサブエージェント定義を openspec/agents と .claude/agents に配置する' {
@@ -118,7 +118,8 @@ Describe 'install.ps1' {
             $expectedRel | Should -Contain 'sdd-propose/references/antigravity-orchestration.md'
             $expectedRel | Should -Contain 'sdd-propose/scripts/run_propose_review.py'
             $expectedRel | Should -Contain 'sdd-apply/SKILL.md'
-            $expectedRel | Should -Contain 'sdd-archive/scripts/run_archive_review.py'
+            $expectedRel | Should -Contain 'sdd-apply/references/verify-fallback.md'
+            $expectedRel | Should -Not -Contain 'sdd-archive/scripts/run_archive_review.py'
 
             foreach ($skillRoot in @('.agents/skills', '.claude/skills')) {
                 $dstDir = Join-Path $script:Target $skillRoot
@@ -612,6 +613,156 @@ Describe 'install.ps1' {
             finally {
                 $fs.Dispose()
             }
+        }
+    }
+
+    Context 'Verify フォールバック案内・廃止ファイルクリーンアップ (optimize-sdd-token-efficiency)' {
+        It '[UT-16][IT-05] 旧 run_archive_review.py と checklist_archive.md 残存時、-Force なしでは削除せず警告し、-WhatIf では予定表示のみ、-Force でファイルと空 scripts/ を削除する' {
+            New-Item -ItemType Directory -Path (Join-Path $script:Target '.claude') -Force | Out-Null
+            $legacyAgentsScript = Join-Path $script:Target '.agents/skills/sdd-archive/scripts/run_archive_review.py'
+            $legacyClaudeScript = Join-Path $script:Target '.claude/skills/sdd-archive/scripts/run_archive_review.py'
+            $legacyChecklist = Join-Path $script:Target 'openspec/templates/checklist_archive.md'
+
+            Write-Utf8NoBom $legacyAgentsScript 'legacy-archive-script'
+            Write-Utf8NoBom $legacyClaudeScript 'legacy-archive-script'
+            Write-Utf8NoBom $legacyChecklist 'legacy-archive-checklist'
+
+            # 1. -Force なし: 削除されず、残存警告 (-Force 再実行推奨) を出力
+            $outNoForce = Invoke-Installer $script:Target @{ AgentTargets = 'auto' }
+            Test-Path -LiteralPath $legacyAgentsScript | Should -BeTrue -Because '-Force なしでは旧 run_archive_review.py を削除してはなりません'
+            Test-Path -LiteralPath $legacyClaudeScript | Should -BeTrue
+            Test-Path -LiteralPath $legacyChecklist | Should -BeTrue -Because '-Force なしでは旧 checklist_archive.md を削除してはなりません'
+            $outNoForce | Should -Match '(?m)^(?=[^\r\n]*\[warn\])(?=[^\r\n]*(?:廃止|残存|run_archive_review\.py|checklist_archive\.md))(?=[^\r\n]*(-Force|--force))[^\r\n]+$' -Because '廃止ファイル残存時に -Force 再実行推奨警告が必要です'
+
+            # 2. -WhatIf + -Force: 削除せず削除予定のみ出力
+            $whatIfRaw = & pwsh -NoProfile -File $script:Installer -TargetPath $script:Target -AgentTargets 'auto' -Force -WhatIf 2>&1
+            $LASTEXITCODE | Should -Be 0
+            $whatIfOut = (($whatIfRaw | ForEach-Object { "$_" }) -join "`n")
+            Test-Path -LiteralPath $legacyAgentsScript | Should -BeTrue -Because '-WhatIf 時は削除してはなりません'
+            Test-Path -LiteralPath $legacyClaudeScript | Should -BeTrue
+            Test-Path -LiteralPath $legacyChecklist | Should -BeTrue
+            $whatIfOut | Should -Match 'What If:[^\r\n]*run_archive_review\.py' -Because 'What If 出力に run_archive_review.py の削除予定が必要です'
+            $whatIfOut | Should -Match 'What If:[^\r\n]*checklist_archive\.md' -Because 'What If 出力に checklist_archive.md の削除予定が必要です'
+
+            # 3. -Force: 両ファイルと空になった scripts/ ディレクトリを削除
+            Invoke-Installer $script:Target @{ AgentTargets = 'auto'; Force = $true } | Out-Null
+            Test-Path -LiteralPath $legacyAgentsScript | Should -BeFalse -Because '-Force 時は旧 run_archive_review.py を削除する必要があります'
+            Test-Path -LiteralPath $legacyClaudeScript | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $script:Target '.agents/skills/sdd-archive/scripts') | Should -BeFalse -Because '空になった sdd-archive/scripts/ ディレクトリも削除する必要があります'
+            Test-Path -LiteralPath (Join-Path $script:Target '.claude/skills/sdd-archive/scripts') | Should -BeFalse
+            Test-Path -LiteralPath $legacyChecklist | Should -BeFalse -Because '-Force 時は旧 checklist_archive.md を削除する必要があります'
+        }
+
+        It '[UT-16] 廃止ファイルの削除がファイルロックで失敗した場合は対象パスと手動削除手順を出力してエラー停止する' {
+            $lockedChecklist = Join-Path $script:Target 'openspec/templates/checklist_archive.md'
+            Write-Utf8NoBom $lockedChecklist 'locked-checklist'
+
+            $fs = [System.IO.File]::Open($lockedChecklist, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            try {
+                $errText = ''
+                try {
+                    Invoke-Installer $script:Target @{ Force = $true; SkipConfig = $true } | Out-Null
+                }
+                catch {
+                    $errText = "$_"
+                }
+                $errText | Should -Not -BeNullOrEmpty -Because '廃止ファイル削除失敗時はエラー停止する必要があります'
+                $errText | Should -Match 'checklist_archive\.md' -Because '削除失敗した対象パスの明示が必要です'
+                $errText | Should -Match '(削除|手動|rm |Remove-Item)' -Because '手動削除の復旧手順が必要です'
+            }
+            finally {
+                $fs.Dispose()
+            }
+        }
+
+        It '[UT-17][E2E-02] 公式 openspec-verify-change 不在の新規プロジェクトで openspec config profile 案内と verify-fallback.md 代替動作を出力し、-SkipConfig 旧 config.yaml に注意喚起する' {
+            # E2E-02: 公式 Verify 不在の空プロジェクトへ auto 導入
+            $outZero = Invoke-Installer $script:Target @{ AgentTargets = 'auto' }
+            $fallbackDst = Join-Path $script:Target '.agents/skills/sdd-apply/references/verify-fallback.md'
+            Test-Path -LiteralPath $fallbackDst -PathType Leaf | Should -BeTrue -Because 'verify-fallback.md が展開される必要があります'
+            $outZero | Should -Match 'openspec config profile' -Because '公式 Verify スキル有効化コマンドの案内が必要です'
+            $outZero | Should -Match 'verify-fallback\.md' -Because '同梱フォールバックで代替動作する旨の案内が必要です'
+
+            # UT-17: -SkipConfig で旧 checklist_archive.md 参照付き config.yaml が残存する場合の注意喚起
+            $oldConfig = "rules:`n  archive: templates/checklist_archive.md`n"
+            Write-Utf8NoBom (Join-Path $script:Target 'openspec/config.yaml') $oldConfig
+            $outSkip = Invoke-Installer $script:Target @{ AgentTargets = 'auto'; Force = $true; SkipConfig = $true }
+            (Read-Utf8 (Join-Path $script:Target 'openspec/config.yaml')) | Should -Be $oldConfig -Because '-SkipConfig 時は既存 config.yaml を書き換えてはなりません'
+            $outSkip | Should -Match '(?m)^(?=[^\r\n]*\[warn\])(?=[^\r\n]*config\.yaml)(?=[^\r\n]*checklist_archive\.md)[^\r\n]+$' -Because '旧 config.yaml に checklist_archive.md 参照が残る場合は設定更新を促す注意喚起が必要です'
+        }
+
+        It '[UT-18] 公式 openspec-verify-change が導入先に存在する場合は不在案内を出さず、既存スキルを変更しない' {
+            $officialVerify = Join-Path $script:Target '.claude/skills/openspec-verify-change/SKILL.md'
+            $officialContent = "---`nname: openspec-verify-change`n---`n# Official Verify`n"
+            Write-Utf8NoBom $officialVerify $officialContent
+
+            $out = Invoke-Installer $script:Target @{ AgentTargets = 'claude'; Force = $true }
+            $out | Should -Not -Match 'openspec config profile' -Because '公式 Verify スキルが存在する場合は不在時案内を出してはなりません'
+            (Read-Utf8 $officialVerify) | Should -Be $officialContent -Because '既存の openspec-verify-change/SKILL.md を変更してはなりません'
+            Test-Path -LiteralPath (Join-Path $script:Target '.claude/skills/sdd-apply/references/verify-fallback.md') -PathType Leaf | Should -BeTrue
+        }
+
+        It '[IT-04] -AgentTargets all -Force で 5エージェントすべてに sdd-apply/references/verify-fallback.md が展開され、run_archive_review.py と空 scripts/ が 0 件になる' {
+            foreach ($agentRoot in @('.agents', '.claude', '.github', '.opencode', '.hermes')) {
+                Write-Utf8NoBom (Join-Path $script:Target "$agentRoot/skills/sdd-archive/scripts/run_archive_review.py") 'legacy'
+            }
+            Write-Utf8NoBom (Join-Path $script:Target 'openspec/templates/checklist_archive.md') 'legacy'
+
+            Invoke-Installer $script:Target @{ AgentTargets = 'all'; Force = $true } | Out-Null
+
+            foreach ($agentRoot in @('.agents', '.claude', '.github', '.opencode', '.hermes')) {
+                Test-Path -LiteralPath (Join-Path $script:Target "$agentRoot/skills/sdd-apply/references/verify-fallback.md") -PathType Leaf |
+                    Should -BeTrue -Because "$agentRoot に verify-fallback.md が展開される必要があります"
+                Test-Path -LiteralPath (Join-Path $script:Target "$agentRoot/skills/sdd-archive/scripts") |
+                    Should -BeFalse -Because "$agentRoot の空 sdd-archive/scripts/ が削除される必要があります"
+            }
+
+            $remainingScripts = @(Get-ChildItem -LiteralPath $script:Target -Recurse -File -Filter 'run_archive_review.py' -ErrorAction SilentlyContinue)
+            $remainingScripts.Count | Should -Be 0 -Because 'run_archive_review.py は 0 件である必要があります'
+            Test-Path -LiteralPath (Join-Path $script:Target 'openspec/templates/checklist_archive.md') | Should -BeFalse
+        }
+
+        It '[UT-16] 非空の sdd-archive/scripts/ に .gitkeep や custom_helper.py が共存する場合、-Force 実行で run_archive_review.py のみ削除し他ファイルとディレクトリを保持する' {
+            New-Item -ItemType Directory -Path (Join-Path $script:Target '.claude') -Force | Out-Null
+            $scriptsDir = Join-Path $script:Target '.claude/skills/sdd-archive/scripts'
+            $legacyScript = Join-Path $scriptsDir 'run_archive_review.py'
+            $gitkeep = Join-Path $scriptsDir '.gitkeep'
+            $customHelper = Join-Path $scriptsDir 'custom_helper.py'
+
+            Write-Utf8NoBom $legacyScript 'legacy-archive-script'
+            Write-Utf8NoBom $gitkeep ''
+            Write-Utf8NoBom $customHelper '# custom helper'
+
+            Invoke-Installer $script:Target @{ AgentTargets = 'claude'; Force = $true } | Out-Null
+
+            Test-Path -LiteralPath $legacyScript | Should -BeFalse -Because '廃止された run_archive_review.py は削除される必要があります'
+            Test-Path -LiteralPath $scriptsDir -PathType Container | Should -BeTrue -Because '他ファイルが残る場合は sdd-archive/scripts/ ディレクトリを削除してはなりません'
+            Test-Path -LiteralPath $gitkeep -PathType Leaf | Should -BeTrue -Because '共存する .gitkeep を誤削除してはなりません'
+            Test-Path -LiteralPath $customHelper -PathType Leaf | Should -BeTrue -Because '共存する custom_helper.py を誤削除してはなりません'
+            (Read-Utf8 $customHelper) | Should -Be '# custom helper'
+        }
+
+        It '[UT-17] 旧 checklist_archive.md 参照付き config.yaml 存在時に -SkipConfig なしで -Force 実行した場合も、config.kit.yaml を並置しつつ config.yaml の注意喚起 [warn] を出力する' {
+            $oldConfig = "rules:`n  archive: templates/checklist_archive.md`n"
+            Write-Utf8NoBom (Join-Path $script:Target 'openspec/config.yaml') $oldConfig
+
+            $out = Invoke-Installer $script:Target @{ AgentTargets = 'auto'; Force = $true }
+
+            (Read-Utf8 (Join-Path $script:Target 'openspec/config.yaml')) | Should -Be $oldConfig -Because '-OverwriteConfig なしでは既存 config.yaml を上書きしてはなりません'
+            Test-Path -LiteralPath (Join-Path $script:Target 'openspec/config.kit.yaml') -PathType Leaf | Should -BeTrue -Because 'config.kit.yaml が並置される必要があります'
+            $out | Should -Match '(?m)^(?=[^\r\n]*\[warn\])(?=[^\r\n]*config\.yaml)(?=[^\r\n]*checklist_archive\.md)[^\r\n]+$' -Because '並置時も旧 config.yaml に checklist_archive.md 参照が残る場合は注意喚起 [warn] が必要です'
+        }
+
+        It '[UT-18] ターゲット外エージェント（.claude/skills/openspec-verify-change/SKILL.md）が存在する状態で -AgentTargets antigravity -Force を実行しても不在案内を出さない' {
+            $officialVerify = Join-Path $script:Target '.claude/skills/openspec-verify-change/SKILL.md'
+            $officialContent = "---`nname: openspec-verify-change`n---`n# Official Verify`n"
+            Write-Utf8NoBom $officialVerify $officialContent
+
+            $out = Invoke-Installer $script:Target @{ AgentTargets = 'antigravity'; Force = $true }
+            $out | Should -Not -Match 'openspec config profile' -Because '導入先プロジェクトのいずれかのエージェントに公式 Verify が存在すれば不在案内を出してはなりません'
+            (Read-Utf8 $officialVerify) | Should -Be $officialContent
+            Test-Path -LiteralPath (Join-Path $script:Target '.agents/skills/sdd-apply/references/verify-fallback.md') -PathType Leaf | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $script:Target '.claude/skills/sdd-apply') | Should -BeFalse -Because '-AgentTargets antigravity 指定時は .claude/skills を作成してはなりません'
         }
     }
 }

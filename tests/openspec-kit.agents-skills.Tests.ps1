@@ -278,18 +278,16 @@ BeforeDiscovery {
         @{ Skill = 'sdd-apply' },
         @{ Skill = 'sdd-archive' }
     )
+    $script:OrchestratedSkillCases = @(
+        @{ Skill = 'sdd-propose' },
+        @{ Skill = 'sdd-apply' }
+    )
     $script:ReviewScriptCases = @(
         @{
             Skill  = 'sdd-propose'
             Script = 'run_propose_review.py'
             Roles  = @('user-reviewer', 'se-reviewer')
             Phase  = 'Propose Review'
-        },
-        @{
-            Skill  = 'sdd-archive'
-            Script = 'run_archive_review.py'
-            Roles  = @('user-reviewer', 'se-reviewer', 'pg-reviewer', 'qa-reviewer')
-            Phase  = 'Archive Review'
         }
     )
     $script:ReferencedAssetCases = @(
@@ -300,13 +298,8 @@ BeforeDiscovery {
         },
         @{
             Skill      = 'sdd-apply'
-            Agents     = @('qa-tester', 'pg-implementer', 'pg-reviewer', 'qa-reviewer')
+            Agents     = @('qa-tester', 'pg-implementer', 'pg-reviewer', 'qa-reviewer', 'se-reviewer')
             Checklists = @('checklist_apply_impl', 'checklist_apply_test')
-        },
-        @{
-            Skill      = 'sdd-archive'
-            Agents     = @('user-reviewer', 'se-reviewer', 'pg-reviewer', 'qa-reviewer')
-            Checklists = @('checklist_archive')
         }
     )
 }
@@ -613,7 +606,7 @@ Describe 'Group 2-A: openspec-kit/skills スキル構造・自己完結・非衝
         $violations | Should -BeNullOrEmpty
     }
 
-    It '[UT-20] <Skill> の SKILL.md は非 Antigravity 環境（Claude Code 等）向けの標準サブエージェント/直列実行フォールバック手順を含む' -ForEach $script:SddSkillCases {
+    It '[UT-20] <Skill> の SKILL.md は非 Antigravity 環境（Claude Code 等）向けの標準サブエージェント/直列実行フォールバック手順を含む' -ForEach $script:OrchestratedSkillCases {
         $path = Join-Path (Get-SkillDir $Skill) 'SKILL.md'
         Test-Path -LiteralPath $path -PathType Leaf | Should -BeTrue
         $raw = Read-Utf8 $path
@@ -625,7 +618,7 @@ Describe 'Group 2-A: openspec-kit/skills スキル構造・自己完結・非衝
 }
 
 Describe 'Group 2-B: Antigravity オーケストレーションガイドと run_workflow 用 Python スクリプト' {
-    It '[UT-16] <Skill> の antigravity-orchestration.md は define_subagent(EnableWriteTools)・invoke_subagent(Model 明示)・単一ライター原則を規定している' -ForEach $script:SddSkillCases {
+    It '[UT-16] <Skill> の antigravity-orchestration.md は define_subagent(EnableWriteTools)・invoke_subagent(Model 明示)・単一ライター原則を規定している' -ForEach $script:OrchestratedSkillCases {
         $path = Join-Path (Join-Path (Get-SkillDir $Skill) 'references') 'antigravity-orchestration.md'
         Test-Path -LiteralPath $path -PathType Leaf | Should -BeTrue -Because "$path が必要です"
         $raw = Read-Utf8 $path
@@ -640,7 +633,7 @@ Describe 'Group 2-B: Antigravity オーケストレーションガイドと run_
         $hasSingleWriter | Should -BeTrue -Because '同一項目内に reviews.md / tasks.md を親エージェント（司令塔）のみが書き込み、サブエージェントは直接書き込まず親へ返却する単一ライター原則（否定・反転表現なし）が必要です'
     }
 
-    It '[UT-18] <Skill> の antigravity-orchestration.md は parallel 部分失敗時の invoke_subagent 単体再実行による回復導線を含む' -ForEach $script:SddSkillCases {
+    It '[UT-18] <Skill> の antigravity-orchestration.md は parallel 部分失敗時の invoke_subagent 単体再実行による回復導線を含む' -ForEach $script:OrchestratedSkillCases {
         $path = Join-Path (Join-Path (Get-SkillDir $Skill) 'references') 'antigravity-orchestration.md'
         Test-Path -LiteralPath $path -PathType Leaf | Should -BeTrue
         $recovered = $false
@@ -861,5 +854,418 @@ Describe 'Group 2-C: AGENTS.openspec.md スリム化・非推奨モデル排除�
                 $dstRaw | Should -Be $srcRaw -Because "$agentRoot/skills/$rel の内容が openspec-kit/skills/ と一致する必要があります"
             }
         }
+    }
+}
+
+# =============================================================================
+# Group 1 (optimize-sdd-token-efficiency): テンプレート・規約スリム化と Propose 担当セクション限定
+#   正本: openspec/changes/optimize-sdd-token-efficiency/{specs,design.md,test_plan.md}
+#   対象: UT-01, UT-02, UT-05, UT-06, IT-01
+# =============================================================================
+
+Describe 'Group 1 (optimize-sdd-token-efficiency): テンプレート・規約スリム化と Propose 担当セクション限定' {
+    BeforeAll {
+        function Get-ProposeChecklistHeadings {
+            $checklistPath = Join-Path (Join-Path $script:KitRootPath 'templates') 'checklist_propose.md'
+            $checklistRaw = Read-Utf8 $checklistPath
+            $headings = @{}
+            foreach ($m in [regex]::Matches($checklistRaw, '(?m)^(##\s+([1-5])\..+?)\r?$')) {
+                $headings[[int]$m.Groups[2].Value] = $m.Groups[1].Value.Trim()
+            }
+            return $headings
+        }
+    }
+
+    It '[UT-05] openspec-kit/templates/test_plan.md は 4,500B 未満の軽量構造で、必須3 H2セクションのみとケースID付与規約を持ち旧来の個別表を持たない' {
+        $path = Join-Path (Join-Path $script:KitRootPath 'templates') 'test_plan.md'
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $bytes.Length | Should -BeLessThan 4500 -Because "実バイト数 $($bytes.Length)B。個別表の二重記述を排除し 4,500B 未満にする必要があります"
+
+        $raw = Read-Utf8 $path
+        $noCodeRaw = [regex]::Replace($raw, '(?s)```.*?```', '')
+        $h2Headings = @([regex]::Matches($noCodeRaw, '(?m)^##\s+.+$') | ForEach-Object { $_.Value.Trim() })
+        $h2Headings | Should -Be @(
+            '## 1. カバレッジ目標と完了基準',
+            '## 2. シナリオ・トレーサビリティマトリクス',
+            '## 3. 複合条件デシジョンテーブル（C2 / MC/DC 網羅）'
+        ) -Because 'test_plan.md は定義された H2 見出し 3 個のみで構成される必要があります'
+
+        $raw | Should -Match 'C0' -Because 'C0 目標の記載が必要です'
+        $raw | Should -Match 'C1' -Because 'C1 目標の記載が必要です'
+        $raw | Should -Match 'C2' -Because 'C2 目標の記載が必要です'
+        $raw | Should -Match 'モック境界' -Because 'モック境界セクションが必要です'
+        $raw | Should -Match '対応.*グループ|機能グループ' -Because 'トレーサビリティマトリクスに対応機能グループ列が必要です'
+        $raw | Should -Match 'Apply' -Because 'Apply 時の実装規約の記載が必要です'
+        $raw | Should -Match 'テストコード' -Because 'テストコード内へ実装する規約の記載が必要です'
+        $raw | Should -Match 'ケース\s*ID' -Because 'ケース ID 付与規約の記載が必要です'
+        $raw | Should -Match 'UT-' -Because 'UT- ケースID規約の記載が必要です'
+        $raw | Should -Match 'IT-' -Because 'IT- ケースID規約の記載が必要です'
+        $raw | Should -Match 'E2E-' -Because 'E2E- ケースID規約の記載が必要です'
+
+        $raw | Should -Not -Match '###\s*3\.1\s*同値クラス・境界値一覧' -Because '旧来の個別単体テスト入力/期待値表を廃止する必要があります'
+        $raw | Should -Not -Match '###\s*5\.1\s*インターフェース契約・異常系注入' -Because '旧来の個別結合テスト表を廃止する必要があります'
+    }
+
+    It '[UT-06] review_record.md はコメント内に [HOLD-01] ルールを持ち本文側は [HOLD-xx] 例示で、フェーズ欄・保留欄・解消済み保留タグ欄を含む' {
+        $path = Join-Path (Join-Path $script:KitRootPath 'templates') 'review_record.md'
+        $raw = Read-Utf8 $path
+
+        $comments = @([regex]::Matches($raw, '(?s)<!--.*?-->') | ForEach-Object { $_.Value })
+        ($comments -join "`n") | Should -Match '\[HOLD-01\]' -Because 'HTML コメント内に [HOLD-01] 形式のルール記載が必要です'
+
+        $bodyWithoutComments = [regex]::Replace($raw, '(?s)<!--.*?-->', '')
+        $bodyWithoutComments | Should -Not -Match '\[HOLD-[0-9]{2,}\]' -Because 'HTML コメント外の本文に [HOLD-01] 等の具体タグを残すと Gate 3 で誤検知するため [HOLD-xx] で例示する必要があります'
+        $bodyWithoutComments | Should -Match '\[HOLD-xx\]' -Because '本文側の保留タグ例示は [HOLD-xx] を使用する必要があります'
+
+        $raw | Should -Match '(?m)^-\s*\*\*フェーズ\*\*:\s*propose\s*\|\s*apply\s*\|\s*apply-verify\s*\|\s*archive\b' -Because 'フェーズ欄に propose | apply | apply-verify | archive の明記が必要です'
+        $raw | Should -Match '(?m)^-\s*\*\*保留指摘（申し送り）\*\*:' -Because '- **保留指摘（申し送り）**: 欄が必要です'
+        $raw | Should -Match '(?m)^-\s*\*\*解消済み保留タグ\*\*:' -Because '- **解消済み保留タグ**: 欄が必要です'
+    }
+
+    It '[UT-06] handover.md は - **UAT承認**: 欄と保留指摘 [HOLD-01] 転記欄を含む' {
+        $path = Join-Path (Join-Path $script:KitRootPath 'templates') 'handover.md'
+        $raw = Read-Utf8 $path
+        $raw | Should -Match '(?m)^-\s*\*\*UAT承認\*\*:' -Because 'UAT 承認証跡を記録する - **UAT承認**: 欄が必要です'
+        $raw | Should -Match '\[HOLD-01\]' -Because '保留指摘 [HOLD-01] の転記欄が必要です'
+    }
+
+    It '[UT-06] openspec-kit/config.yaml は 10,000B 未満で checklist_archive.md を参照せず、verify-fallback.md と必須ガードレールを保持している' {
+        $path = Join-Path $script:KitRootPath 'config.yaml'
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $bytes.Length | Should -BeLessThan 10000 -Because "実バイト数 $($bytes.Length)B。重複記述を削減し 10,000B 未満にする必要があります"
+
+        $raw = Read-Utf8 $path
+        $raw | Should -Not -Match 'checklist_archive\.md' -Because '廃止された checklist_archive.md への参照を削除する必要があります'
+        $raw | Should -Match 'verify-fallback\.md' -Because 'Apply 完了時 Verify のフォールバックテンプレート参照が必要です'
+
+        foreach ($kw in @('qa-tester', 'pg-implementer', 'user-reviewer', 'se-reviewer', 'pg-reviewer', 'qa-reviewer', 'C0', 'C1', 'C2', 'verify-gate\.ps1')) {
+            $raw | Should -Match $kw -Because "必須ガードレールキーワード ($kw) を保持する必要があります"
+        }
+    }
+
+    It '[UT-06] openspec-kit/AGENTS.openspec.md は 10,000B 未満で必須ガードレールキーワードを保持している' {
+        $path = Join-Path $script:KitRootPath 'AGENTS.openspec.md'
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $bytes.Length | Should -BeLessThan 10000 -Because "実バイト数 $($bytes.Length)B。10,000B 未満へスリム化する必要があります"
+
+        $raw = Read-Utf8 $path
+        foreach ($kw in @('qa-tester', 'pg-implementer', 'user-reviewer', 'se-reviewer', 'pg-reviewer', 'qa-reviewer', '単一ライター', 'C0', 'C1', 'C2', 'verify-gate\.ps1', 'git checkout \{\{BASE_BRANCH\}\}')) {
+            $raw | Should -Match $kw -Because "必須キーワード ($kw) を保持する必要があります"
+        }
+    }
+
+    It '[UT-01] <Checklist> は冒頭 IMPORTANT で担当セクションのみと単一ライター返却を指示し、各評価セクションに期待ロールの 担当: が明記されている' -ForEach @(
+        @{
+            Checklist     = 'checklist_propose.md'
+            ExpectedRoles = @{
+                1 = 'User Reviewer'
+                2 = 'SE Reviewer'
+                3 = 'SE Reviewer'
+                4 = 'User Reviewer'
+                5 = 'SE Reviewer'
+            }
+        },
+        @{
+            Checklist     = 'checklist_apply_impl.md'
+            ExpectedRoles = @{
+                1 = 'QA Reviewer'
+                2 = 'PG Reviewer'
+                3 = 'PG Reviewer'
+            }
+        },
+        @{
+            Checklist     = 'checklist_apply_test.md'
+            ExpectedRoles = @{
+                1 = 'QA Reviewer'
+                2 = 'QA Reviewer'
+                3 = 'QA Reviewer'
+                4 = 'QA Reviewer'
+            }
+        }
+    ) {
+        $path = Join-Path (Join-Path $script:KitRootPath 'templates') $Checklist
+        $raw = Read-Utf8 $path
+
+        $impMatch = [regex]::Match($raw, '(?ms)^>\s*\[!IMPORTANT\]\s*\r?\n((?:>[^\r\n]*\r?\n?)+)')
+        $impMatch.Success | Should -BeTrue -Because "$Checklist 冒頭に > [!IMPORTANT] ブロックが必要です"
+        $importantBlock = $impMatch.Value
+        $importantBlock | Should -Match '担当セクションのみ' -Because "$Checklist の > [!IMPORTANT] に「担当セクションのみ」の明記が必要です"
+        $importantBlock | Should -Match 'review_record\.md' -Because "$Checklist の > [!IMPORTANT] に review_record.md 形式での返却指示が必要です"
+        $importantBlock | Should -Match 'reviews\.md.{0,25}(?:直接)?(?:編集|書き込|書き換).{0,15}(?:せず|しない|禁止|行わない|行わず)' -Because "$Checklist の > [!IMPORTANT] に reviews.md を直接編集しない単一ライター原則が必要です"
+
+        if ($Checklist -eq 'checklist_propose.md') {
+            $raw | Should -Not -Match 'reviews\.md\s*に追記してください' -Because '旧文言「reviews.md に追記してください」を削除する必要があります'
+            $raw | Should -Not -Match '（または\s*QA\s*Reviewer）' -Because '旧文言「（または QA Reviewer）」を削除する必要があります'
+        }
+
+        $sections = @([regex]::Split($raw, '(?m)(?=^##\s+\d+\.)') | Where-Object { $_ -match '^##\s+\d+\.' })
+        $sections.Count | Should -Be $ExpectedRoles.Count -Because "$Checklist の番号付きセクション数が期待 ($($ExpectedRoles.Count)) と一致する必要があります"
+        foreach ($sec in $sections) {
+            $heading = ($sec -split '\r?\n')[0]
+            $numMatch = [regex]::Match($heading, '^##\s+(\d+)\.')
+            $numMatch.Success | Should -BeTrue
+            $secNum = [int]$numMatch.Groups[1].Value
+            $expectedRole = $ExpectedRoles[$secNum]
+            $expectedRole | Should -Not -BeNullOrEmpty -Because "$Checklist §$secNum の期待ロール定義が必要です"
+            $sec | Should -Match ('担当\s*:\s*' + [regex]::Escape($expectedRole)) -Because "$Checklist のセクション「$heading」の担当は $expectedRole である必要があります"
+        }
+    }
+
+    It '[UT-02][IT-01] run_propose_review.py は既定実行で各ロールの担当セクション実見出しのみを指示し、他ロール担当セクションを含まない' {
+        $scriptPath = Get-ReviewScriptPath 'sdd-propose' 'run_propose_review.py'
+        $headings = Get-ProposeChecklistHeadings
+
+        $headings.Count | Should -Be 5 -Because 'checklist_propose.md に §1〜§5 の実見出しが存在する必要があります'
+        $headings[1] | Should -Match '仕様書.*ブラインド比較'
+        $headings[2] | Should -Match '故障シミュレーション'
+        $headings[3] | Should -Match 'テスト計画書.*死角告発'
+        $headings[4] | Should -Match 'UIモック'
+        $headings[5] | Should -Match 'タスクリスト'
+
+        $h = Invoke-ReviewHarness -ScriptPath $scriptPath -ChangeName 'sample-change'
+        $h.result.error | Should -BeNullOrEmpty -Because "$($h.result.error)"
+        $calls = @($h.calls.agent)
+        $calls.Count | Should -Be 2
+
+        $userCall = $calls | Where-Object { $_.role -eq 'user-reviewer' } | Select-Object -First 1
+        $seCall = $calls | Where-Object { $_.role -eq 'se-reviewer' } | Select-Object -First 1
+        $userCall | Should -Not -BeNullOrEmpty
+        $seCall | Should -Not -BeNullOrEmpty
+
+        $userPrompt = [string]$userCall.prompt
+        $userPrompt | Should -Match ([regex]::Escape($headings[1])) -Because 'user-reviewer に §1 実見出しの担当指定が必要です'
+        $userPrompt | Should -Match ([regex]::Escape($headings[4])) -Because 'user-reviewer に §4 実見出しの担当指定が必要です'
+        $userPrompt | Should -Not -Match ([regex]::Escape($headings[2])) -Because 'user-reviewer に §2 担当外セクションを含めてはなりません'
+        $userPrompt | Should -Not -Match ([regex]::Escape($headings[3])) -Because 'user-reviewer に §3 担当外セクションを含めてはなりません'
+        $userPrompt | Should -Not -Match ([regex]::Escape($headings[5])) -Because 'user-reviewer に §5 担当外セクションを含めてはなりません'
+        $userPrompt | Should -Not -Match '故障シミュレーション'
+        $userPrompt | Should -Not -Match 'タスクリスト'
+
+        $sePrompt = [string]$seCall.prompt
+        $sePrompt | Should -Match ([regex]::Escape($headings[2])) -Because 'se-reviewer に §2 実見出しの担当指定が必要です'
+        $sePrompt | Should -Match ([regex]::Escape($headings[3])) -Because 'se-reviewer に §3 実見出しの担当指定が必要です'
+        $sePrompt | Should -Match ([regex]::Escape($headings[5])) -Because 'se-reviewer に §5 実見出しの担当指定が必要です'
+        $sePrompt | Should -Not -Match ([regex]::Escape($headings[1])) -Because 'se-reviewer に §1 担当外セクションを含めてはなりません'
+        $sePrompt | Should -Not -Match ([regex]::Escape($headings[4])) -Because 'se-reviewer に §4 担当外セクションを含めてはなりません'
+        $sePrompt | Should -Not -Match 'ブラインド比較'
+        $sePrompt | Should -Not -Match 'UIモック'
+    }
+
+    It '[UT-02][IT-01] run_propose_review.py は roles 引数（単一・空白混じりカンマ区切り・重複排除）を正しく処理し、不正入力を ValueError で拒否する' {
+        $scriptPath = Get-ReviewScriptPath 'sdd-propose' 'run_propose_review.py'
+        $headings = Get-ProposeChecklistHeadings
+
+        $single = Invoke-ReviewHarness -ScriptPath $scriptPath -ArgsJson '{"change_name":"sample-change","roles":["se-reviewer"]}'
+        $single.result.error | Should -BeNullOrEmpty -Because "$($single.result.error)"
+        $singleCalls = @($single.calls.agent)
+        $singleCalls.Count | Should -Be 1 -Because 'roles=["se-reviewer"] 指定時は se-reviewer 1ロールのみ起動する必要があります'
+        $singleCalls[0].role | Should -Be 'se-reviewer'
+        $singleCalls[0].model | Should -Be 'pro'
+        $seOnlyPrompt = [string]$singleCalls[0].prompt
+        $seOnlyPrompt | Should -Match ([regex]::Escape($headings[2]))
+        $seOnlyPrompt | Should -Match ([regex]::Escape($headings[3]))
+        $seOnlyPrompt | Should -Match ([regex]::Escape($headings[5]))
+        $seOnlyPrompt | Should -Not -Match ([regex]::Escape($headings[1]))
+        $seOnlyPrompt | Should -Not -Match ([regex]::Escape($headings[4]))
+
+        $userOnly = Invoke-ReviewHarness -ScriptPath $scriptPath -ArgsJson '{"change_name":"sample-change","roles":"user-reviewer"}'
+        $userOnly.result.error | Should -BeNullOrEmpty -Because "$($userOnly.result.error)"
+        $userOnlyCalls = @($userOnly.calls.agent)
+        $userOnlyCalls.Count | Should -Be 1 -Because 'roles="user-reviewer" 指定時は user-reviewer 1ロールのみ起動する必要があります'
+        $userOnlyCalls[0].role | Should -Be 'user-reviewer'
+        $userOnlyCalls[0].model | Should -Be 'pro'
+        $userOnlyPrompt = [string]$userOnlyCalls[0].prompt
+        $userOnlyPrompt | Should -Match ([regex]::Escape($headings[1]))
+        $userOnlyPrompt | Should -Match ([regex]::Escape($headings[4]))
+        $userOnlyPrompt | Should -Not -Match ([regex]::Escape($headings[2]))
+        $userOnlyPrompt | Should -Not -Match ([regex]::Escape($headings[3]))
+        $userOnlyPrompt | Should -Not -Match ([regex]::Escape($headings[5]))
+
+        $ordered = Invoke-ReviewHarness -ScriptPath $scriptPath -ArgsJson '{"change_name":"sample-change","roles":" se-reviewer , user-reviewer "}'
+        $ordered.result.error | Should -BeNullOrEmpty -Because "$($ordered.result.error)"
+        $orderedCalls = @($ordered.calls.agent)
+        @($orderedCalls | ForEach-Object { $_.role }) | Should -Be @('se-reviewer', 'user-reviewer') -Because 'カンマ区切り文字列の空白トリムと指定順保持が必要です'
+
+        foreach ($dupRolesJson in @(
+                '{"change_name":"sample-change","roles":"se-reviewer, se-reviewer"}',
+                '{"change_name":"sample-change","roles":["se-reviewer","se-reviewer"]}'
+            )) {
+            $dup = Invoke-ReviewHarness -ScriptPath $scriptPath -ArgsJson $dupRolesJson
+            $dup.result.error | Should -BeNullOrEmpty -Because "$($dup.result.error)"
+            $dupCalls = @($dup.calls.agent)
+            $dupCalls.Count | Should -Be 1 -Because "重複ロール ($dupRolesJson) は重複排除され 1 回のみ起動される必要があります"
+            $dupCalls[0].role | Should -Be 'se-reviewer'
+        }
+
+        foreach ($badRolesJson in @(
+                '{"change_name":"sample-change","roles":["unknown-role"]}',
+                '{"change_name":"sample-change","roles":[]}',
+                '{"change_name":"sample-change","roles":["se-reviewer","unknown-role"]}',
+                '{"change_name":"sample-change","roles":"se-reviewer,"}',
+                '{"change_name":"sample-change","roles":["se-reviewer","  "]}',
+                '{"change_name":"sample-change","roles":[123]}',
+                '{"change_name":"sample-change","roles":123}',
+                '{"change_name":"sample-change","roles":true}',
+                '{"change_name":"sample-change","roles":{}}'
+            )) {
+            $bad = Invoke-ReviewHarness -ScriptPath $scriptPath -ArgsJson $badRolesJson
+            $bad.result.error | Should -Match 'ValueError' -Because "不正な roles ($badRolesJson) は ValueError で拒否する必要があります"
+            @($bad.calls.agent).Count | Should -Be 0 -Because "不正な roles ($badRolesJson) でサブエージェントを起動してはなりません"
+        }
+    }
+}
+
+# =============================================================================
+# Group 2 (optimize-sdd-token-efficiency): sdd-apply Verify/UAT・sdd-archive LLMレビュー廃止・sdd-propose 差分再レビュー
+#   正本: openspec/changes/optimize-sdd-token-efficiency/{specs,design.md,test_plan.md}
+#   対象: UT-03, UT-04
+# =============================================================================
+
+Describe 'Group 2 (optimize-sdd-token-efficiency): スキル効率化・Apply Verify/UAT・Archive LLMレビュー廃止' {
+    It '[UT-03] openspec-kit/skills/sdd-apply/references/verify-fallback.md が存在し、OpenSpec 1.15.0 準拠3観点・SSoT整合・ロールバック安全性・重要度分類を含む' {
+        $fallbackPath = Join-Path (Join-Path (Get-SkillDir 'sdd-apply') 'references') 'verify-fallback.md'
+        Test-Path -LiteralPath $fallbackPath -PathType Leaf | Should -BeTrue -Because 'sdd-apply/references/verify-fallback.md が必要です'
+
+        $raw = Read-Utf8 $fallbackPath
+        $raw | Should -Match 'OpenSpec\s*1\.15\.0' -Because 'OpenSpec 1.15.0 準拠の明記が必要です'
+        $raw | Should -Match 'Completeness' -Because 'Completeness 観点が必要です'
+        $raw | Should -Match 'Correctness' -Because 'Correctness 観点が必要です'
+        $raw | Should -Match 'Coherence' -Because 'Coherence 観点が必要です'
+        $raw | Should -Match 'SSoT' -Because 'メイン仕様 SSoT 整合の検証観点が必要です'
+        $raw | Should -Match 'ロールバック' -Because 'ロールバック安全性の検証観点が必要です'
+        $raw | Should -Match 'CRITICAL'
+        $raw | Should -Match 'WARNING'
+        $raw | Should -Match 'SUGGESTION'
+
+        $skillMd = Read-Utf8 (Join-Path (Get-SkillDir 'sdd-apply') 'SKILL.md')
+        $targets = @(Get-MarkdownLinkTargets $skillMd | ForEach-Object { $_ -replace '^\./', '' })
+        $targets | Should -Contain 'references/verify-fallback.md' -Because 'sdd-apply/SKILL.md から references/verify-fallback.md へのリンクが必要です'
+    }
+
+    It '[UT-03] sdd-apply/SKILL.md および antigravity-orchestration.md に機能グループ単位・セッション区切り・スコープ限定・Cycle 2+差分限定再レビューが明記されている' {
+        $skillMd = Read-Utf8 (Join-Path (Get-SkillDir 'sdd-apply') 'SKILL.md')
+        $orchMd = Read-Utf8 (Join-Path (Join-Path (Get-SkillDir 'sdd-apply') 'references') 'antigravity-orchestration.md')
+        $combined = $skillMd + "`n" + $orchMd
+
+        $skillMd | Should -Match '機能グループ' -Because '機能グループ単位のサイクル明記が必要です'
+        $skillMd | Should -Match '単一グループ' -Because 'グループ見出しがない場合は単一グループとして扱う旨の明記が必要です'
+        $combined | Should -Match '(?:親)?セッション.{0,20}(?:区切|リセット|切り)' -Because 'グループごとの親セッション区切りの明記が必要です'
+        $combined | Should -Match '(?:ケース\s*ID|対象ケース|UT-).{0,40}(?:限定|のみ|渡す)' -Because 'サブエージェントへのスコープ限定入力の明記が必要です'
+        $combined | Should -Match '(?:要約|サマリ).{0,25}(?:限定|のみ|返却)' -Because 'サブエージェントからの要約返却限定の明記が必要です'
+        $skillMd | Should -Match 'Cycle\s*2' -Because 'Cycle 2+ の再レビュー手順が必要です'
+        $skillMd | Should -Match 'LGTM:\s*false' -Because 'LGTM: false ロール限定再レビューの明記が必要です'
+        $skillMd | Should -Match '波及' -Because '仕様変更波及ロールの再レビュー条件の明記が必要です'
+        $skillMd | Should -Match '差分' -Because '修正差分・未解消指摘限定の再レビュー明記が必要です'
+    }
+
+    It '[UT-03] sdd-apply/SKILL.md（および antigravity-orchestration.md）に DoD 一括実行 → se-reviewer(pro) 1体 Verify ハイブリッド → UAT 提示4項目・差し戻しルートが明記されている' {
+        $skillMd = Read-Utf8 (Join-Path (Get-SkillDir 'sdd-apply') 'SKILL.md')
+        $orchMd = Read-Utf8 (Join-Path (Join-Path (Get-SkillDir 'sdd-apply') 'references') 'antigravity-orchestration.md')
+        $combined = $skillMd + "`n" + $orchMd
+
+        # DoD 一括実行
+        $skillMd | Should -Match 'DoD'
+        $skillMd | Should -Match 'test-results' -Because 'DoD エビデンス出力先の明記が必要です'
+
+        # se-reviewer (pro) 1体による Apply 完了時 Verify と 5 エージェント横断検出
+        $skillMd | Should -Match 'se-reviewer' -Because 'Apply 完了時 Verify は se-reviewer が担当します'
+        $combined | Should -Match '(?s)se-reviewer.{0,80}pro' -Because 'se-reviewer は pro tier で起動する明記が必要です'
+        foreach ($agentDir in @('.agents/skills/openspec-verify-change', '.claude/skills/openspec-verify-change', '.github/skills/openspec-verify-change', '.opencode/skills/openspec-verify-change', '.hermes/skills/openspec-verify-change')) {
+            $skillMd | Should -Match ([regex]::Escape($agentDir)) -Because "5エージェント横断検索先 $agentDir の明記が必要です"
+        }
+        $skillMd | Should -Match 'references/verify-fallback\.md' -Because '公式 Verify スキル不在/読取エラー時のフォールバック先明記が必要です'
+        $skillMd | Should -Match '(?:不在|読み?取りエラー|読取エラー)' -Because 'フォールバック発動条件の明記が必要です'
+
+        # 重要度読み替え表・最大3サイクル・エスカレーション・reviews.md 記録形式・Verify 後コミット
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*CRITICAL[^\r\n]*LGTM:\s*false[^\r\n]*$' -Because '重要度読み替え表の CRITICAL 行に LGTM: false（阻止）が必要です'
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*Scenario not covered[^\r\n]*LGTM:\s*false[^\r\n]*$' -Because '重要度読み替え表の Scenario not covered 行に LGTM: false（阻止）が必要です'
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*乖離[^\r\n]*LGTM:\s*false[^\r\n]*$' -Because '重要度読み替え表の 仕様・設計乖離 行に LGTM: false（阻止）が必要です'
+        $skillMd | Should -Match '(?m)^\s*\|[^\r\n]*SUGGESTION[^\r\n]*LGTM:\s*true[^\r\n]*$' -Because '重要度読み替え表の SUGGESTION 行に LGTM: true（進行可）が必要です'
+        $skillMd | Should -Match '(?s)Not verified.{0,300}(?:外部環境制約|検証不能).{0,150}(?:他に阻止事項がない|阻止事項がない).{0,150}\[HOLD-(?:01|xx)\].{0,150}条件付き\s*`?LGTM:\s*true`?.{0,150}UAT' -Because 'Not verified は外部環境制約で検証不能かつ他に阻止事項がない場合のみ [HOLD-xx] を記録した条件付き LGTM: true として UAT でユーザー判断を仰ぐ旨の明記が必要です'
+        $skillMd | Should -Match '最大\s*3\s*サイクル'
+        $skillMd | Should -Match 'エスカレーション'
+        $skillMd | Should -Match '\*\*フェーズ\*\*:\s*apply-verify' -Because 'reviews.md へ - **フェーズ**: apply-verify を記録する指示が必要です'
+        $skillMd | Should -Match '\*\*レビュアー\*\*:\s*se\b' -Because 'reviews.md へ - **レビュアー**: se (se-reviewer) を記録する指示が必要です'
+        $skillMd | Should -Match '\*\*使用プロトコル\*\*:' -Because 'reviews.md へ - **使用プロトコル**: を記録する指示が必要です'
+        $skillMd | Should -Match '(?s)###\s*2-6\..*?(?:修正.{0,40}(?:Gate\s*2|verify-gate).{0,40}再(?:確認|実行)|Gate\s*2.{0,40}再(?:確認|実行)).{0,120}(?:コミット|git commit).*?###\s*3\.' -Because '2-6 Verify 完了後（修正発生時は Gate 2 再確認後）のコミット手順の明記が必要です'
+
+        # UAT 提示 4 項目・差し戻しルート
+        $skillMd | Should -Match 'UAT'
+        $skillMd | Should -Match '(Acceptance Criteria|受け入れ基準)' -Because 'UAT 提示項目1: 受け入れ基準達成状況が必要です'
+        $skillMd | Should -Match '(DoD|カバレッジ).{0,30}(エビデンス|結果)' -Because 'UAT 提示項目2: DoD エビデンスが必要です'
+        $skillMd | Should -Match 'Verify.{0,20}(結果|サマリ)' -Because 'UAT 提示項目3: Verify 結果が必要です'
+        $skillMd | Should -Match '動作確認' -Because 'UAT 提示項目4: 動作確認手順が必要です'
+        $skillMd | Should -Match '差し戻し' -Because 'UAT 差し戻しルートの明記が必要です'
+        $skillMd | Should -Match '(specs/|design\.md).{0,40}(更新|修正).{0,60}(Verify|再\s*Verify)' -Because '仕様変更を伴う UAT 差し戻しルート（specs/・design.md 更新後の再 Verify）の明記が必要です'
+    }
+
+    It '[UT-04] 廃止された run_archive_review.py および checklist_archive.md（ならびに空の sdd-archive/scripts/）が存在しない' {
+        $archiveScript = Join-Path (Join-Path (Get-SkillDir 'sdd-archive') 'scripts') 'run_archive_review.py'
+        $archiveScriptsDir = Join-Path (Get-SkillDir 'sdd-archive') 'scripts'
+        $archiveChecklist = Join-Path (Join-Path $script:KitRootPath 'templates') 'checklist_archive.md'
+
+        Test-Path -LiteralPath $archiveScript | Should -BeFalse -Because '廃止された run_archive_review.py は削除されている必要があります'
+        Test-Path -LiteralPath $archiveScriptsDir | Should -BeFalse -Because '空になった sdd-archive/scripts/ ディレクトリも削除されている必要があります'
+        Test-Path -LiteralPath $archiveChecklist | Should -BeFalse -Because '廃止された checklist_archive.md は削除されている必要があります'
+    }
+
+    It '[UT-04] sdd-archive の SKILL.md・antigravity-orchestration.md・sdd-reference.md から 4ロール総括レビュー起動指示が廃止され、UAT承認済み開始・LLM起動ゼロ・Gate 3・Archive・PR手順になっている' {
+        $archiveDir = Get-SkillDir 'sdd-archive'
+        $skillMd = Read-Utf8 (Join-Path $archiveDir 'SKILL.md')
+        $orchMd = Read-Utf8 (Join-Path (Join-Path $archiveDir 'references') 'antigravity-orchestration.md')
+        $refMd = Read-Utf8 (Join-Path (Join-Path $archiveDir 'references') 'sdd-reference.md')
+
+        foreach ($pair in @(
+                @{ Name = 'sdd-archive/SKILL.md'; Content = $skillMd },
+                @{ Name = 'sdd-archive/references/antigravity-orchestration.md'; Content = $orchMd },
+                @{ Name = 'sdd-archive/references/sdd-reference.md'; Content = $refMd }
+            )) {
+            $pair.Content | Should -Not -Match 'run_archive_review\.py' -Because "$($pair.Name) に廃止された run_archive_review.py の参照を残してはなりません"
+            $pair.Content | Should -Not -Match 'checklist_archive\.md' -Because "$($pair.Name) に廃止された checklist_archive.md の参照を残してはなりません"
+            $pair.Content | Should -Not -Match '4\s*ロール.{0,20}(起動|並列|総括レビューを?実施|レビューを?実行)' -Because "$($pair.Name) に 4 ロール総括レビューの起動指示を残してはなりません"
+        }
+
+        $skillMd | Should -Match 'UAT.{0,20}承認' -Because 'sdd-archive/SKILL.md に UAT 承認済みの開始条件が必要です'
+        $skillMd | Should -Match 'LLM.{0,20}(?:起動|サブエージェント).{0,15}(?:0|ゼロ|しない|行わない|不要|なし)' -Because 'LLM サブエージェント起動ゼロの明記が必要です'
+        $skillMd | Should -Match 'handover\.md'
+        $skillMd | Should -Match 'verify-gate'
+        $skillMd | Should -Match 'openspec archive'
+        $skillMd | Should -Match 'gh pr create'
+
+        $orchMd | Should -Match '(?:LLM|サブエージェント).{0,25}(?:起動しない|起動ゼロ|0\s*回|使用しない|起動せず)' -Because 'sdd-archive/references/antigravity-orchestration.md に LLM サブエージェントを起動しない旨の明記が必要です'
+        $orchMd | Should -Match '(?:Apply\s*完了時|apply-verify|se-reviewer).{0,40}(?:実施済み|完了済み)' -Because 'Verify は Apply 完了時に実施済みである旨の明記が必要です'
+        $orchMd | Should -Not -Match 'invoke_subagent\s*\(' -Because 'sdd-archive のオーケストレーションガイドに invoke_subagent 呼び出しを残してはなりません'
+    }
+
+    It '[UT-04] sdd-propose/SKILL.md にロール別担当セクション限定・Cycle 2+ NGロール差分再レビュー・roles 引数指定が明記され、sdd-reference.md に git checkout {{BASE_BRANCH}} が維持されている' {
+        $proposeDir = Get-SkillDir 'sdd-propose'
+        $skillMd = Read-Utf8 (Join-Path $proposeDir 'SKILL.md')
+        $refMd = Read-Utf8 (Join-Path (Join-Path $proposeDir 'references') 'sdd-reference.md')
+
+        $skillMd | Should -Match '担当セクション' -Because 'ロール別担当セクション限定の明記が必要です'
+        $skillMd | Should -Match 'user-reviewer'
+        $skillMd | Should -Match 'se-reviewer'
+        $skillMd | Should -Match 'Cycle\s*2' -Because 'Cycle 2+ の差分再レビュー手順が必要です'
+        $skillMd | Should -Match 'LGTM:\s*false' -Because 'NG ロール限定再レビューの明記が必要です'
+        $skillMd | Should -Match '波及' -Because '仕様変更波及ロールの再レビュー条件が必要です'
+        $skillMd | Should -Match '\broles\b' -Because 'run_propose_review.py への roles 引数指定の明記が必要です'
+
+        $refMd | Should -Match 'git checkout \{\{BASE_BRANCH\}\}' -Because 'sdd-propose/references/sdd-reference.md の git checkout {{BASE_BRANCH}} は維持される必要があります'
+    }
+
+    It '[UT-04] openspec-kit/agents/*.md の全6ロール定義に廃止済み checklist_archive.md への参照が残存していない' {
+        foreach ($role in $script:AllAgents) {
+            $agent = Get-ParsedAgent $role
+            $agent.Raw | Should -Not -Match 'checklist_archive\.md' -Because "$role.md に廃止された checklist_archive.md への参照を残してはなりません"
+        }
+    }
+
+    It '[UT-03] openspec-kit/agents/se-reviewer.md に apply-verify・openspec-verify-change・verify-fallback.md が含まれ、.agents/ 固定パスに依存していない' {
+        $se = Get-ParsedAgent 'se-reviewer'
+        $se.Raw | Should -Match 'apply-verify' -Because 'se-reviewer.md に apply-verify フェーズの明記が必要です'
+        $se.Raw | Should -Match 'openspec-verify-change' -Because 'se-reviewer.md に公式 openspec-verify-change 参照が必要です'
+        $se.Raw | Should -Match 'verify-fallback\.md' -Because 'se-reviewer.md に verify-fallback.md 参照が必要です'
+        $se.Raw | Should -Not -Match '\.agents/skills/sdd-apply/references/verify-fallback\.md' -Because '.agents/ 決め打ち固定パスではなく解決済みパス／導入済みエージェント配下を参照する必要があります'
+        $se.Raw | Should -Match '(?:解決済み|導入済み|該当|対象)エージェント|親(?:エージェント)?から(?:渡|指定)' -Because '解決済みパスまたは導入済みエージェント配下を参照する旨の明記が必要です'
     }
 }

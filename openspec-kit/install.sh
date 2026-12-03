@@ -443,6 +443,8 @@ write_file() {
     local dir
     dir="$(dirname "$dst")"
     mkdir -p "$dir"
+    # 入力ファイル側に既に UTF-8 BOM が含まれていても二重 BOM にしない（install.ps1 の ReadAllText 互換）
+    content="${content#$'\xEF\xBB\xBF'}"
     if [[ "$with_bom" -eq 1 ]]; then
         printf '\xEF\xBB\xBF%s\n' "$content" > "$dst"
     else
@@ -567,9 +569,84 @@ if [[ "$HAS_ANTIGRAVITY_TARGET" -eq 1 && -d "$TARGET/.agents/workflows" ]]; then
     done
 fi
 
+to_target_rel_path() {
+    printf '%s' "${1#"$TARGET"/}"
+}
+
+remove_legacy_item() {
+    local item_path="$1"
+    local action_msg="$2"
+    local log_suffix="$3"
+    local kind="$4"
+    if confirm_action "$item_path" "$action_msg"; then
+        local err_msg=""
+        if [[ "$kind" == "dir" ]]; then
+            if ! err_msg="$(rmdir "$item_path" 2>&1)"; then
+                echo "Error: 空の廃止ディレクトリ '$item_path' を削除できませんでした: $err_msg" >&2
+                echo "手動で削除（例: rm -rf '$item_path'）してから再実行してください。" >&2
+                exit 1
+            fi
+        else
+            if ! err_msg="$(rm -f "$item_path" 2>&1)"; then
+                echo "Error: 廃止ファイル '$item_path' を削除できませんでした: $err_msg" >&2
+                echo "手動で削除（例: rm -f '$item_path'）してから再実行してください。" >&2
+                exit 1
+            fi
+        fi
+        echo "  [del]  $(to_target_rel_path "$item_path")${log_suffix}"
+    fi
+}
+
+# --- 5b. 廃止ファイル・空ディレクトリのクリーンアップ -------------------------
+LEGACY_FILES=()
+LEGACY_SCRIPTS_DIRS=()
+for agent_name in "${RESOLVED_TARGETS[@]}"; do
+    root_rel="$(agent_root_dir "$agent_name")"
+    scripts_dir="$TARGET/$root_rel/skills/sdd-archive/scripts"
+    legacy_script="$scripts_dir/run_archive_review.py"
+    if [[ -f "$legacy_script" ]]; then
+        LEGACY_FILES+=("$legacy_script")
+    fi
+    if [[ -d "$scripts_dir" ]]; then
+        LEGACY_SCRIPTS_DIRS+=("$scripts_dir")
+    fi
+done
+
+LEGACY_CHECKLIST="$OPENSPEC_DIR/templates/checklist_archive.md"
+if [[ -f "$LEGACY_CHECKLIST" ]]; then
+    LEGACY_FILES+=("$LEGACY_CHECKLIST")
+fi
+
+if [[ "${#LEGACY_FILES[@]}" -gt 0 && "$FORCE" -eq 0 ]]; then
+    LEGACY_REL_LIST=()
+    for lf in "${LEGACY_FILES[@]}"; do
+        LEGACY_REL_LIST+=("$(to_target_rel_path "$lf")")
+    done
+    echo "  [warn] 廃止された旧ファイル（$(join_by ', ' "${LEGACY_REL_LIST[@]}")）が残存しています。削除するには --force（-Force）を付けて再実行してください。"
+elif [[ "$FORCE" -eq 1 ]]; then
+    for lf in "${LEGACY_FILES[@]+"${LEGACY_FILES[@]}"}"; do
+        remove_legacy_item "$lf" "廃止ファイルを削除" "（廃止ファイル）" "file"
+    done
+    for sd in "${LEGACY_SCRIPTS_DIRS[@]+"${LEGACY_SCRIPTS_DIRS[@]}"}"; do
+        if [[ -d "$sd" ]]; then
+            local_children=""
+            if ! local_children="$(ls -A "$sd" 2>&1)"; then
+                echo "Error: 廃止ディレクトリ '$sd' の内容を確認できませんでした: $local_children" >&2
+                echo "手動で確認・削除（例: rm -rf '$sd'）してから再実行してください。" >&2
+                exit 1
+            fi
+            if [[ -z "$local_children" ]]; then
+                remove_legacy_item "$sd" "空の廃止ディレクトリを削除" "/（空ディレクトリ）" "dir"
+            fi
+        fi
+    done
+fi
+
 # --- 6. config.yaml -----------------------------------------------------------
+CONFIG_PRESERVED=0
 if [[ "$SKIP_CONFIG" -eq 1 ]]; then
     echo "  [skip] openspec/config.yaml（--skip-config）"
+    CONFIG_PRESERVED=1
 else
     CONFIG_SRC="$KIT_ROOT/config.yaml"
     CONFIG_CONTENT="$(expand_placeholders "$CONFIG_SRC" 0)"
@@ -580,6 +657,7 @@ else
             write_file "$SIDE_BY_SIDE" "$CONFIG_CONTENT" 0 0
             echo "  [warn] openspec/config.yaml は既存のため openspec/config.kit.yaml に出力しました。手動でマージ後、config.kit.yaml を削除してください（上書きは --overwrite-config）"
         fi
+        CONFIG_PRESERVED=1
     else
         if [[ -f "$CONFIG_DST" ]]; then
             TS_PREFIX="${CONFIG_DST}.bak-$(date +%Y%m%d%H%M%S)"
@@ -594,6 +672,10 @@ else
             echo "  [ok]   openspec/config.yaml（context の技術スタック等の TODO を記入してください）"
         fi
     fi
+fi
+
+if [[ "$CONFIG_PRESERVED" -eq 1 && -f "$CONFIG_DST" ]] && grep -Fq -- "checklist_archive.md" "$CONFIG_DST"; then
+    echo "  [warn] 既存の openspec/config.yaml に廃止された checklist_archive.md への参照が残っています。config.yaml の設定を更新してください。"
 fi
 
 # --- 7. AGENTS.md（mktemp + trap によるアトミック更新） ------------------------
@@ -765,6 +847,17 @@ fi
 
 if [[ "${#MIGRATED_BACKUPS[@]}" -gt 0 ]]; then
     echo "  [info] 旧 .agents/workflows/sdd-*.md を .bak（$(join_by ', ' "${MIGRATED_BACKUPS[@]}")）へ退避しました。カスタム記述がある場合は内容を確認し、不要であれば .bak ファイルを削除してください。"
+fi
+
+HAS_OFFICIAL_VERIFY_SKILL=0
+for root_rel in .agents .claude .github .opencode .hermes; do
+    if [[ -f "$TARGET/$root_rel/skills/openspec-verify-change/SKILL.md" ]]; then
+        HAS_OFFICIAL_VERIFY_SKILL=1
+        break
+    fi
+done
+if [[ "$HAS_OFFICIAL_VERIFY_SKILL" -eq 0 ]]; then
+    echo "  [info] 公式 openspec-verify-change スキルが存在しない環境では、Apply 完了時 Verify は同梱の sdd-apply/references/verify-fallback.md で代替動作します（有効化する場合は 'openspec config profile' を使用してください）。"
 fi
 
 echo "完了。'openspec instructions proposal --change <name> --json' 等で context / rules が反映されることを確認してください。"
