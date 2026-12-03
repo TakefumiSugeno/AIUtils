@@ -19,6 +19,12 @@
 - **生成ファイルを手で編集しない**: `openspec-*` スキル・`opsx` コマンド（`.agents/` 等の配下）は `openspec update` で再生成される。OpenSpec のカスタマイズは `openspec/config.yaml`・`AGENTS.md`・`openspec/templates/` で行う。
 - **キットと自リポジトリの同期**: `openspec-kit/` を変更した場合は、`pwsh ./openspec-kit/install.ps1 -TargetPath . -BaseBranch main -EvidenceDir test-results/ -AgentTargets all -Force -SkipConfig` で本リポジトリへ再同期する（`openspec/config.yaml` は上書きされないため手動で反映する）。
 - **言語**: ドキュメント・成果物・コメントは日本語で記述する。
+- **`openspec-kit` そのものの改修におけるカバレッジ計測例外規定**:
+  - 下部「OpenSpec 運用ルール（openspec-kit）」に記載の汎用アプリ向け**カバレッジ数値基準（C0 全体80%/差分90%+、C1 全体80%/差分85%+、ならびに Bash/Python の数値計測）は、`openspec-kit/`・`skills/`・`openspec/` 自体の改修には適用しない**（配布物 `openspec-kit/` 内には他プロジェクト向けの汎用基準を維持し、本例外規定を配布物へ逆流させない）。
+  - 代替として、本リポジトリの改修時は以下を完了基準とする：
+    1. `tests/*.Tests.ps1`（Pester）による全シナリオ・境界値・PS1/SH パリティ・破壊テストの全件 Pass（fail 0 / skip 0）およびテスト結果 XML の出力（PowerShell の Pester C0 出力は参考値として取得可、Markdown/YAML のみの変更時はカバレッジ計測不要）。
+    2. デシジョンテーブル（C2 観点）による分岐ケースのテスト網羅。
+    3. 静的解析・フォーマットチェック（`Invoke-ScriptAnalyzer`・`bash -n`・`npx prettier --check`）の通過。
 
 ### 自動フォーマット
 
@@ -61,7 +67,7 @@
 | `openspec/templates/`              | `test_plan.md`, `review_record.md`, `checklist_*.md`, `handover.md`, `pr_body.md`            |
 | `openspec/scripts/verify-gate.ps1` | フェーズゲート機械検証（Bash 版: `verify-gate.sh`）                                          |
 | `.agents/skills/sdd-*/SKILL.md`    | SDD 実行スキル（`sdd-propose`, `sdd-apply`, `sdd-archive`）                                  |
-| `test-results/`                 | テストエビデンス・カバレッジ出力先（Git 管理外）                                             |
+| `test-results/`                    | テストエビデンス・カバレッジ出力先（Git 管理外）                                             |
 
 ### 適用規模レベル（L1 / L2 / L3）
 
@@ -96,7 +102,7 @@
 
 | ゲート     | 実行タイミング              | コマンド（`-Gate`）                             | 主な通過条件                                                                           |
 | ---------- | --------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| **Gate 0** | `openspec new change` 直前  | `verify-gate.ps1 -Gate pre-propose`             | 未コミット変更退避済み、最新 `main` から切ったトピックブランチ上            |
+| **Gate 0** | `openspec new change` 直前  | `verify-gate.ps1 -Gate pre-propose`             | 未コミット変更退避済み、最新 `main` から切ったトピックブランチ上                       |
 | **Gate 1** | Propose 合意・commit 前     | `verify-gate.ps1 -Gate propose -ChangeName <n>` | 必須成果物完備、ロール別最新 `LGTM: true`、保留タグ `[HOLD-01]` 整合                   |
 | **Gate 2** | Apply グループ `[x]` 更新前 | `verify-gate.ps1 -Gate apply -ChangeName <n>`   | フォーマット/解析エラー 0、全テスト Pass、C0/C1/C2 達成、skip 0、最新 `LGTM: true`     |
 | **Gate 3** | `openspec archive` 実行前   | `verify-gate.ps1 -Gate archive -ChangeName <n>` | 全タスク `[x]`、`apply-verify` `LGTM: true`、`handover.md` UAT 承認・保留転記、鮮度 OK |

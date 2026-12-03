@@ -65,8 +65,8 @@ context: |
   - リポジトリの性質: 特定アプリではなく、AI駆動開発で使うツール群（スキル・ワークフロー・プロンプト・テンプレート・スクリプト）を管理・配布するリポジトリ
   - 技術スタック: Markdown（スキル/ルール/テンプレート）, YAML, PowerShell 7（スクリプト。テストは Pester）
   - 成果物の利用者は「他プロジェクトのAIエージェントと開発者」。汎用性（アプリ固有の記述を持ち込まない）と導入容易性を重視する
-  - テストの読み替え: スクリプトは Pester による自動テスト（C0/C1/C2＋境界値検証）、スキル・テンプレート等の文書成果物は「サンプルプロジェクトへの導入・実行による検証シナリオ」を結合/E2Eテストとして扱う
-  - TDD網羅基準: C0 全体80%+/差分90%+、C1 全体80%+/差分85%+、C2 100%、Scenario 100%、外部I/O以外のモックとテスト改ざん禁止
+  - テストの読み替え: スクリプトは Pester による自動テスト（境界値・PS1/SH パリティ検証）、スキル・テンプレート等の文書成果物は「サンプルプロジェクトへの導入・実行による検証シナリオ」を結合/E2Eテストとして扱う
+  - カバレッジ計測例外規定（openspec-kit 自体の改修）: 配布テンプレート上の汎用アプリ向けカバレッジ数値基準（C0 全体80%/差分90%+、C1 全体80%/差分85%+、Bash/Python 数値計測）は、本リポジトリにおける `openspec-kit/`・`skills/`・`openspec/` 自体の改修には適用しない。代替として「`tests/*.Tests.ps1` 全件 Pass（skip 0・Scenario 100%・デシジョンテーブル網羅）＋静的解析/構文チェック（PSScriptAnalyzer / bash -n / Prettier）＋テスト結果 XML 出力」を完了基準とする（Pester C0 は参考値、Markdown/YAML のみの変更時はカバレッジ不要。外部I/O以外のモックとテスト改ざんは引き続き禁止）
   - フェーズゲート: 各移行時は verify-gate.ps1 -Gate <pre-propose|propose|apply|archive> の PASSED を必須とする
 
 rules:
@@ -77,7 +77,7 @@ rules:
   specs:
     - "外部観測可能な振る舞いと既存仕様（openspec/specs/）との無矛盾性を保ち、全要件に検証可能な Scenario を付与する"
   design:
-    - "責務分離・データフロー・I/F・エラー方針を記述し、L2/L3 は軽量 test_plan.md（C0/C1/C2目標・トレーサビリティ・C2表）を作成する"
+    - "責務分離・データフロー・I/F・エラー方針を記述し、L2/L3 は軽量 test_plan.md（トレーサビリティ・C2表。汎用カバレッジ数値は openspec-kit 自体の改修には非適用）を作成する"
     - "UI変更時は単一ファイル mockup.html で初期/空/正常/エラー状態を検証可能にする"
   tasks:
     - "機能グループ単位（## 1. ...）に分け、各グループに「qa-tester Red → pg-implementer Green/Refactor → PG/QAレビュー → Gate 2」を配置する"
@@ -87,7 +87,7 @@ operations:
   apply:
     guidance:
       - "グループ単位で Red → Green → Refactor → 担当限定レビュー（Cycle 2+ は NG ロール×差分のみ）を回し、Gate 2 通過後に [x] 更新・commit する"
-      - "完了時は全テスト/カバレッジ出力（DoD）後に se-reviewer 1体で Apply Verify（公式 openspec-verify-change または verify-fallback.md）を実施し、UAT へ進む"
+      - "完了時は全テスト/静的解析・結果 XML 出力（DoD。openspec-kit 自体の改修には汎用カバレッジ数値基準を適用しない）後に se-reviewer 1体で Apply Verify（公式 openspec-verify-change または verify-fallback.md）を実施し、UAT へ進む"
       - "既存テスト改ざん・skip 化・TODO 残し・空 catch 禁止。保留指摘には [HOLD-01] 連番タグを付与する"
   archive:
     guidance:

@@ -42,6 +42,7 @@
     pwsh ./openspec/scripts/verify-gate.ps1 -Gate apply   -ChangeName add-user-auth
     pwsh ./openspec/scripts/verify-gate.ps1 -Gate archive -ChangeName add-user-auth
 #>
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI UI の色付きゲート判定出力用であり、パイプライン戻り値を汚染させないための意図的利用（PowerShell 7 前提）')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
@@ -117,7 +118,7 @@ function Invoke-GitUtf8([string]$RepoRoot, [string[]]$GitArgs) {
     }
 }
 
-function ConvertTo-UnixSeconds([datetime]$UtcTime) {
+function ConvertTo-UnixSecond([datetime]$UtcTime) {
     return [DateTimeOffset]::new($UtcTime.ToUniversalTime()).ToUnixTimeSeconds()
 }
 
@@ -125,7 +126,7 @@ function Format-UnixSecondsIso([long]$Epoch) {
     return [DateTimeOffset]::FromUnixTimeSeconds($Epoch).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ')
 }
 
-function Remove-CommentsAndCodeFences([string]$RawText) {
+function ConvertTo-CommentFreeMarkdown([string]$RawText) {
     $lines = $RawText.Replace("`r`n", "`n").Replace("`r", "`n") -split "`n"
     $out = New-Object System.Collections.Generic.List[string]
     $inFence = $false
@@ -249,7 +250,7 @@ function Resolve-EvidenceDirectory([string]$ProjectRoot, [string]$Requested) {
     }
 }
 
-function Get-NormalizedRoles([string]$RawRoleText) {
+function Get-NormalizedRole([string]$RawRoleText) {
     $roles = New-Object System.Collections.Generic.List[string]
     $seen = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($m in [regex]::Matches($RawRoleText, '(?i)(?<![a-z0-9_])(user|se|pg|qa)(?:-reviewer)?(?![a-z0-9_])')) {
@@ -271,7 +272,7 @@ function Get-NormalizedRoles([string]$RawRoleText) {
 }
 
 function ConvertFrom-ReviewsMarkdown([string]$RawText) {
-    $clean = Remove-CommentsAndCodeFences $RawText
+    $clean = ConvertTo-CommentFreeMarkdown $RawText
     $lines = $clean -split "`n"
 
     $reviewBlocks = New-Object System.Collections.Generic.List[object]
@@ -324,7 +325,7 @@ function ConvertFrom-ReviewsMarkdown([string]$RawText) {
                 & $flushBlock $current
                 $current = & $newBlock
             }
-            $parsedRoles = @(Get-NormalizedRoles $Matches[1])
+            $parsedRoles = @(Get-NormalizedRole $Matches[1])
             $current.Roles = $parsedRoles
             $current.SawRole = $true
             foreach ($r in $parsedRoles) {
@@ -740,7 +741,7 @@ if ($Gate -eq 'archive') {
     }
     else {
         $handoverText = Read-Utf8 $handoverPath
-        $cleanHandover = Remove-CommentsAndCodeFences $handoverText
+        $cleanHandover = ConvertTo-CommentFreeMarkdown $handoverText
         if ($handoverText.Contains('<change-name>') -or $handoverText.Contains('<YYYY-MM-DD>')) {
             Fail "handover.md に未記入のプレースホルダ（<change-name> / <YYYY-MM-DD>）が残っています"
         }
@@ -879,7 +880,7 @@ if ($Gate -eq 'archive') {
 
             $validXmls.Add([pscustomobject]@{
                 RelPath = $relXml
-                Mtime   = (ConvertTo-UnixSeconds $xf.LastWriteTimeUtc)
+                Mtime   = (ConvertTo-UnixSecond $xf.LastWriteTimeUtc)
             })
         }
 
@@ -932,7 +933,7 @@ if ($Gate -eq 'archive') {
                     $full = Join-Path $root $rel
                     if (Test-Path -LiteralPath $full -PathType Leaf) {
                         $codeCount++
-                        $mt = ConvertTo-UnixSeconds ([System.IO.FileInfo]::new($full).LastWriteTimeUtc)
+                        $mt = ConvertTo-UnixSecond ([System.IO.FileInfo]::new($full).LastWriteTimeUtc)
                         if ($mt -gt $maxCodeMtime) {
                             $maxCodeMtime = $mt
                             $newestCodeRel = $rel

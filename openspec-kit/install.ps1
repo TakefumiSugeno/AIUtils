@@ -44,6 +44,7 @@
 .EXAMPLE
     ./install.ps1 -TargetPath D:\repos\MyApp -BaseBranch main -EvidenceDir test-results/ -AgentTargets all -Force -SkipConfig
 #>
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI UI の色付き進捗・導入サマリ出力用（PowerShell 7 前提）')]
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true)]
@@ -100,7 +101,7 @@ function Format-LfTrailingNewline([string]$Text) {
     return (ConvertTo-Lf $Text).TrimEnd("`n") + "`n"
 }
 
-function Assert-NoControlLineBreaks([string]$Name, [string]$Value) {
+function Assert-NoControlLineBreak([string]$Name, [string]$Value) {
     if ($Value -match "[\r\n\0]") {
         throw "Invalid -${Name}: 改行（CR/LF）または NUL 文字を含めることはできません。"
     }
@@ -128,7 +129,7 @@ function Assert-PathNotContainer([string]$PathToCheck) {
     }
 }
 
-function Assert-DirectoryTreeDestinations([string]$SrcDir, [string]$DstDir, [switch]$Recurse) {
+function Assert-DirectoryTreeDestination([string]$SrcDir, [string]$DstDir, [switch]$Recurse) {
     Assert-PathNotLeaf $DstDir
     if (-not (Test-Path -LiteralPath $SrcDir -PathType Container)) {
         return
@@ -226,7 +227,19 @@ function Resolve-AgentTargetList([string]$RawTargets, [string]$ProjectRoot) {
 $script:TotalSkillsDeployed = 0
 $script:TotalSkillsSkipped = 0
 
-function Copy-KitDirectory([string]$SrcDir, [string]$DstDir, [string]$Label, [switch]$Ps1WithBom, [switch]$Recurse, [switch]$TrackSkillSkip) {
+function Copy-KitDirectory {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$SrcDir,
+        [Parameter(Mandatory = $true)]
+        [string]$DstDir,
+        [Parameter(Mandatory = $true)]
+        [string]$Label,
+        [switch]$Ps1WithBom,
+        [switch]$Recurse,
+        [switch]$TrackSkillSkip
+    )
     if (-not (Test-Path -LiteralPath $SrcDir -PathType Container)) {
         return
     }
@@ -263,9 +276,9 @@ function Copy-KitDirectory([string]$SrcDir, [string]$DstDir, [string]$Label, [sw
 }
 
 # --- 0. 前提・事前バリデーション（書き込み前にすべて検証） --------------------
-Assert-NoControlLineBreaks 'BaseBranch' $BaseBranch
-Assert-NoControlLineBreaks 'EvidenceDir' $EvidenceDir
-Assert-NoControlLineBreaks 'AgentTargets' $AgentTargets
+Assert-NoControlLineBreak 'BaseBranch' $BaseBranch
+Assert-NoControlLineBreak 'EvidenceDir' $EvidenceDir
+Assert-NoControlLineBreak 'AgentTargets' $AgentTargets
 
 $kitRoot = $PSScriptRoot
 if (-not (Test-Path -LiteralPath $TargetPath -PathType Container)) {
@@ -283,22 +296,22 @@ $resolvedTargets = $targetResolution.Targets
 $isZeroStateAuto = $targetResolution.IsZeroStateAuto
 
 # 展開先パス種別衝突（ディレクトリ位置の通常ファイル／ファイル位置のディレクトリ）を事前検証
-Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'templates') (Join-Path $openspecDir 'templates')
-Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'agents') (Join-Path $openspecDir 'agents')
-Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'scripts') (Join-Path $openspecDir 'scripts')
+Assert-DirectoryTreeDestination (Join-Path $kitRoot 'templates') (Join-Path $openspecDir 'templates')
+Assert-DirectoryTreeDestination (Join-Path $kitRoot 'agents') (Join-Path $openspecDir 'agents')
+Assert-DirectoryTreeDestination (Join-Path $kitRoot 'scripts') (Join-Path $openspecDir 'scripts')
 
 $claudeRoot = Join-Path $target '.claude'
 $deployClaudeAgents = ($resolvedTargets -contains 'claude') -or (Test-Path -LiteralPath $claudeRoot)
 if ($deployClaudeAgents) {
     Assert-PathNotLeaf $claudeRoot
-    Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'agents') (Join-Path $claudeRoot 'agents')
+    Assert-DirectoryTreeDestination (Join-Path $kitRoot 'agents') (Join-Path $claudeRoot 'agents')
 }
 
 foreach ($agentName in $resolvedTargets) {
     $agentRootRel = $AgentRootMap[$agentName]
     $agentRootFull = Join-Path $target $agentRootRel
     Assert-PathNotLeaf $agentRootFull
-    Assert-DirectoryTreeDestinations (Join-Path $kitRoot 'skills') (Join-Path $agentRootFull 'skills') -Recurse
+    Assert-DirectoryTreeDestination (Join-Path $kitRoot 'skills') (Join-Path $agentRootFull 'skills') -Recurse
 }
 
 $configDst = Join-Path $openspecDir 'config.yaml'
@@ -345,16 +358,16 @@ Write-Host "  EvidenceDir  : $EvidenceDir"
 Write-Host "  AgentTargets : $($resolvedTargets -join ', ') (指定: $AgentTargets)"
 
 # --- 1. テンプレート ----------------------------------------------------------
-Copy-KitDirectory (Join-Path $kitRoot 'templates') (Join-Path $openspecDir 'templates') 'templates'
+Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'templates') -DstDir (Join-Path $openspecDir 'templates') -Label 'templates'
 
 # --- 2. サブエージェント定義 --------------------------------------------------
-Copy-KitDirectory (Join-Path $kitRoot 'agents') (Join-Path $openspecDir 'agents') 'agents'
+Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'agents') -DstDir (Join-Path $openspecDir 'agents') -Label 'agents'
 if ($deployClaudeAgents) {
-    Copy-KitDirectory (Join-Path $kitRoot 'agents') (Join-Path $claudeRoot 'agents') '.claude/agents'
+    Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'agents') -DstDir (Join-Path $claudeRoot 'agents') -Label '.claude/agents'
 }
 
 # --- 3. フェーズゲート検証スクリプト ------------------------------------------
-Copy-KitDirectory (Join-Path $kitRoot 'scripts') (Join-Path $openspecDir 'scripts') 'scripts' -Ps1WithBom
+Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'scripts') -DstDir (Join-Path $openspecDir 'scripts') -Label 'scripts' -Ps1WithBom
 
 # --- 4. SDD スキル多面展開 ----------------------------------------------------
 $deployedSkillPaths = New-Object System.Collections.Generic.List[string]
@@ -362,7 +375,7 @@ foreach ($agentName in $resolvedTargets) {
     $agentRootRel = $AgentRootMap[$agentName]
     $skillsRel = "$agentRootRel/skills"
     $skillsDst = Join-Path (Join-Path $target $agentRootRel) 'skills'
-    Copy-KitDirectory (Join-Path $kitRoot 'skills') $skillsDst $skillsRel -Recurse -TrackSkillSkip
+    Copy-KitDirectory -SrcDir (Join-Path $kitRoot 'skills') -DstDir $skillsDst -Label $skillsRel -Recurse -TrackSkillSkip
     $deployedSkillPaths.Add($skillsRel)
 }
 

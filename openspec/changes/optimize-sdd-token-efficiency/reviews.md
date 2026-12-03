@@ -1244,3 +1244,82 @@ TMPDIR leak check (--gate archive): 0 remaining temp dirs
 - **保留指摘（申し送り）**: [HOLD-01], [HOLD-02]
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 通過・最終コミット後に UAT へ提示
+
+---
+
+# レビュー記録: optimize-sdd-token-efficiency / apply-verify / Task 4.2 (Cycle 3)
+
+- **日時**: 2026-12-03
+- **フェーズ**: apply-verify
+- **タスク**: Task 4.2 DoD 一括実行と Apply 完了時 Verify（Cycle 3: [HOLD-01]・[HOLD-02] 解消確認および現物再検証）
+- **レビュアー**: se (se-reviewer)
+- **使用プロトコル**: .agents/skills/sdd-apply/references/verify-fallback.md
+- **対象成果物**: `openspec-kit/install.ps1`, `openspec-kit/install.sh`, `openspec-kit/scripts/verify-gate.ps1`, `openspec/scripts/verify-gate.ps1`, `AGENTS.md`, `openspec/config.yaml`, `openspec-kit/AGENTS.openspec.md`, `openspec-kit/config.yaml`, `openspec/changes/optimize-sdd-token-efficiency/{proposal.md,specs/**/spec.md,design.md,test_plan.md,tasks.md,reviews.md}`, `test-results/{pester-results.xml,coverage.xml}`
+
+---
+
+## 1. 挑戦的設問への回答（Apply 完了時 Verify Cycle 3）
+
+### 設問1: [HOLD-01] (`PSScriptAnalyzer` 指摘解消とリネーム・BOM 整合) および [HOLD-02] (カバレッジ計測例外規定と汎用性維持) の解消確認
+
+- **確認内容・回答**:
+  1. **[HOLD-01] 解消確認（静的解析対応・リネーム整合・二重 BOM 防止・同期）**:
+     - `openspec-kit/install.ps1` において、`PSAvoidUsingWriteHost` 抑制属性（Justification 付き）、単数名詞化（`Assert-NoControlLineBreak`, `Assert-DirectoryTreeDestination`）、および `Copy-KitDirectory` の `[CmdletBinding(SupportsShouldProcess = $true)]`・全呼び出し箇所の名前付き引数化（`-SrcDir`, `-DstDir`, `-Label` 等）が適用済みであり、旧関数名の残存がないことを確認した。
+     - `openspec-kit/scripts/verify-gate.ps1` および同期先の `openspec/scripts/verify-gate.ps1` において、`PSAvoidUsingWriteHost` 抑制属性、単数名詞・命名規約統一（`ConvertTo-UnixSecond`, `ConvertTo-CommentFreeMarkdown`, `Get-NormalizedRole`）が反映済みであり、Gate 3 鮮度検証内の呼び出し箇所（L883, L936）を含め旧関数名 `ConvertTo-UnixSeconds` 等の取りこぼしがないこと、および両ファイルが `BaseBranch`（`'{{BASE_BRANCH}}'` 対 `'main'`）を除き一致していることを確認した。
+     - `PSUseBOMForUnicodeEncodedFile` 対応として `openspec-kit/scripts/verify-gate.ps1` に UTF-8 BOM が付与されたことに伴う `openspec-kit/install.sh` (`write_file`) の入力側 BOM 二重付与バグ修正（`content="${content#$'\xEF\xBB\xBF'}"` による先行 BOM 剥離）を確認した。
+     - 親環境実行報告として `PSScriptAnalyzer` 1.25.0（`Invoke-ScriptAnalyzer -Path .\openspec-kit -Recurse` および `.\openspec\scripts\verify-gate.ps1`）Error 0 / Warning 0 / Info 0、`npx prettier --check` Pass、`bash -n`（`install.sh`, 両 `verify-gate.sh`）exit 0 を受領した。なお、実測証跡 `test-results/pester-results.xml`（2026-12-03 21:16:22）により全 4 テストファイル 219 Passed / 0 Failed / 0 Skipped（326.3 秒）、`[IT-01]` による `install.ps1` / `install.sh` の配置ファイル・生バイト列・LF 統一・BOM 有無の完全一致、および `bash -n` / LF・BOM なし検査の Pass を直接確認した。
+  2. **[HOLD-02] 解消確認（例外規定境界・汎用性非逆流・代替完了基準の充足）**:
+     - `AGENTS.md` L22-27（`<!-- openspec-kit:begin -->` マーカー境界である L49 より上の `## プロジェクト固有ルール` 内）および `openspec/config.yaml` L69, L80, L90 に、`openspec-kit/`・`skills/`・`openspec/` 自体の改修時は汎用アプリ向け数値カバレッジ基準（C0/C1 数値目標・Bash/Python 数値計測）を適用しない例外規定と代替完了基準（Pester 全件 Pass・skip 0・C2 デシジョンテーブル網羅・静的解析/構文チェック通過・XML 出力、PowerShell Pester C0 は参考値）が明文化されていることを確認した。
+     - マーカー保護境界: `AGENTS.md` L49-116 は `openspec-kit/AGENTS.openspec.md` と内容一致（`main`, `test-results/` 展開済み）であり、`install.ps1` 再同期後も L1-48 のプロジェクト固有ルールが保持されている。
+     - 汎用性維持（逆流なし）: 配布物である `openspec-kit/AGENTS.openspec.md`（L1-64）および `openspec-kit/config.yaml`（L63, L74, L84）には本例外規定が逆流しておらず、他プロジェクト向けの汎用基準（C0 全体 80% 以上 / 差分 90% 以上、C1 全体 80% 以上 / 差分 85% 以上、C2 100%）とプレースホルダが維持されている。
+     - 代替基準・参考値: `test-results/pester-results.xml` で全 219 件 Pass（fail 0 / skip 0）、`test-results/coverage.xml` で参考 PowerShell C0 が Instruction 92.34%（1,037/1,123 Commands）、Line 92.92%（827/890 Lines；`install.ps1` Line 98.18%、`verify-gate.ps1` Line 89.82%）であり、全メソッド名もリネーム後シンボルへ一致していることを確認した。
+- **確認根拠**:
+  - `openspec-kit/install.ps1:47,104,132,230-242,279-281,299-301,307,314,361-378`
+  - `openspec-kit/install.sh:446-452,801-863`
+  - `openspec-kit/scripts/verify-gate.ps1:45,121,129,253,275,328,744,883,936`
+  - `openspec/scripts/verify-gate.ps1:30,45,59,121,129,253,883,936`
+  - `AGENTS.md:22-27,49-116`、`openspec-kit/AGENTS.openspec.md:1-64`
+  - `openspec/config.yaml:69,80,90`、`openspec-kit/config.yaml:63,74,84`
+  - `test-results/pester-results.xml:2,5,129,178,273-274,332-334`
+  - `test-results/coverage.xml:32,52,67,82-85,460,470,480,495-498,1071-1074`
+
+### 設問2: Completeness / Correctness / Coherence・SSoT 整合・ロールバック安全性の最終確認
+
+- **確認内容・回答**:
+  - **Completeness / Correctness**: `tasks.md` の Task `1.1`〜`4.2`（`4.2` は本 Verify 記録および最終 Gate 2・コミット完了で完結）、`specs/**/spec.md` の全 Requirement / Scenario、`test_plan.md` の `UT-01`〜`UT-18`, `DT-01`〜`DT-11`, `IT-01`〜`IT-06`, `ST-01`〜`ST-04`, `E2E-01`〜`E2E-03` が実装・検証され、5 エージェント同期（`[E2E-01]`）を含め Pester 219 件全件 Pass で網羅されている。なお、`openspec/changes/optimize-sdd-token-efficiency/test_plan.md:13-15` の `§1` 表には例外規定導入前に作成された C1 80% / 85% 記述が残っているが、`AGENTS.md:22-27` および `openspec/config.yaml:69,80,90` のプロジェクト固有ルールが上位ルールとして例外を明文化しており、仕様・SSoT との矛盾や実害はない。
+  - **Coherence / SSoT / ロールバック安全性**: メイン仕様 `openspec/specs/{review-framework,antigravity-model-orchestration,multi-agent-skills-distribution}/spec.md` との不整合や他 Capability への破壊的干渉はなく、`git revert` 後に `install.ps1 -Force -SkipConfig` で再同期することで 5 エージェント配下を含め安全にロールバック可能である。
+- **確認根拠**:
+  - `openspec/changes/optimize-sdd-token-efficiency/tasks.md:5-25`
+  - `openspec/changes/optimize-sdd-token-efficiency/test_plan.md:11-50`
+  - `openspec/changes/optimize-sdd-token-efficiency/reviews.md:1186-1246`
+  - `test-results/pester-results.xml:2,129,178,332-334`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）
+
+- **対象関数/モジュール**: 対象外（Apply 完了時 Verify Cycle 3 のため、親環境実行の DoD・静的解析・全 219 件 Pester XML・PS1/SH パリティ検証結果および成果物現物を検証）
+- **破壊テストコード名**: 対象外
+- **実行コマンド**: 対象外
+- **実行判定**: 対象外
+- **実行ログ要約**:
+
+```text
+対象外（Apply 完了時 Verify Cycle 3 のため、test-results/pester-results.xml および test-results/coverage.xml と現物差分の整合性を検証）
+```
+
+---
+
+## 3. 指摘事項
+
+なし（理由: `[HOLD-01]` の `PSScriptAnalyzer` 導入・指摘修正・BOM 二重付与修正および `[HOLD-02]` の自リポジトリ限定カバレッジ例外規定制定・汎用性非逆流・全 219 件 Pester Pass による整合性を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: [HOLD-01], [HOLD-02]
+- **次のアクション**: Gate 2 (`apply`) 通過・変更コミット後に UAT へ提示

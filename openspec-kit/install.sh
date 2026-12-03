@@ -443,6 +443,8 @@ write_file() {
     local dir
     dir="$(dirname "$dst")"
     mkdir -p "$dir"
+    # 入力ファイル側に既に UTF-8 BOM が含まれていても二重 BOM にしない（install.ps1 の ReadAllText 互換）
+    content="${content#$'\xEF\xBB\xBF'}"
     if [[ "$with_bom" -eq 1 ]]; then
         printf '\xEF\xBB\xBF%s\n' "$content" > "$dst"
     else
